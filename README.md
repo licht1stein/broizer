@@ -153,7 +153,7 @@ Claude Code acts on new comments without you asking, through three paths
 
 | Path | What happens | Status |
 | --- | --- | --- |
-| **asyncRewake hooks** (`SessionStart`, `Stop` → `broizer hook wake`) | The hook runs in the background and blocks on the daemon. When a comment arrives it exits with code 2; Claude Code wakes the session and shows the comment as a system reminder, even if Claude was idle. | Works by default |
+| **asyncRewake hooks** (`SessionStart`, `Stop` → `broizer hook wake`) | The hook runs in the background and blocks on the daemon. When a comment arrives it exits with code 2; Claude Code wakes the session and shows the comment as a system reminder, even if Claude was idle. | Works by default in interactive sessions; skipped in headless ones (`claude -p`, Agent SDK), which would otherwise wait for it. `BROIZER_WAKE=1/0` forces it |
 | **UserPromptSubmit hook** (`broizer hook prompt`) | Each time you send a message, open comments for this project are added as context. | Works by default |
 | **Channels** (`notifications/claude/channel`) | The MCP server declares the `claude/channel` capability and pushes each comment and reply straight into the running session. | Research preview: start Claude with `claude --dangerously-load-development-channels server:broizer`; Team/Enterprise orgs must allow channels |
 
@@ -179,13 +179,23 @@ still needs the `broizer` command on your PATH).
 
 ### Codex, Cursor and others
 
-Any MCP client can launch the shim from the project directory:
+Any MCP client can launch the shim from the project directory. Tested
+setups for Claude Code, Codex and opencode (with results) are in
+[docs/agent-compat.md](docs/agent-compat.md).
 
 ```toml
 # ~/.codex/config.toml
 [mcp_servers.broizer]
 command = "broizer"
 args = ["mcp"]
+# Codex auto-approves only read-only tools; without this, `codex exec`
+# refuses browser/claim/reply/resolve ("requires approval, but approval policy is never").
+default_tools_approval_mode = "approve"
+```
+
+```bash
+# opencode (writes opencode.json in the project)
+opencode mcp add broizer -- broizer mcp
 ```
 
 ```json
@@ -334,9 +344,13 @@ landing page (it carries the install key). Don't expose port 7717 publicly.
 - Driving your own tab uses synthetic DOM events (no trusted input, no
   screenshots); use a Playwright session for anything serious.
 - Channels are a Claude Code research preview and need the flag above.
-- macOS (launchd, `lsof` routing) is implemented but less tested than Linux;
-  the systemd unit is written by `broizer install` but wasn't exercised on the
-  test box (no user systemd there: the daemon ran in the foreground).
+- macOS (launchd, `lsof` routing) is implemented but less tested than Linux.
+  The systemd user unit is tested (Ubuntu 24.04, aarch64); on Linux arm64
+  there is no Google Chrome, so `broizer install --browser` downloads
+  Playwright's Chromium and broizer uses it.
+- Comments left before any agent has started in a project go to the inbox;
+  they move to the project when its agent connects (if their origin is in its
+  `.broizer.json`).
 - A daemon auto-started by an MCP client inherits that client's environment;
   if it has no `DISPLAY`, headed sessions are refused with a hint (run
   `broizer stop` and start it from your desktop session, or `broizer install`).
