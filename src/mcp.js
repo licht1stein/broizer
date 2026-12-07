@@ -3,6 +3,7 @@
 // not running), registers this project, registers the tools declared in
 // core/tools.js, and turns daemon pushes into MCP notifications (also
 // declared there) so new comments reach the agent without polling.
+import { agentLabel } from './core/agents.js';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,7 +67,7 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
     }
   );
   const lowLevel = server.server;
-  const agentName = () => agentOpt || process.env.BROIZER_AGENT || `${(lowLevel.getClientVersion()?.name || 'agent').replace(/\s+/g, '-').toLowerCase()}@${cfg.name}`;
+  const agentName = () => agentOpt || process.env.BROIZER_AGENT || `${agentLabel(lowLevel.getClientVersion()?.name)}@${cfg.name}`;
 
   // Execute notification effects (data from core/tools.js).
   const notify = async (list) => { for (const n of list) await lowLevel.notification(n).catch(() => {}); };

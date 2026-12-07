@@ -7,10 +7,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as P from './paths.js';
 import { planInit } from './core/init.js';
+import { wakeMode, stableNode } from './core/agents.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, 'cli.js');
 const ROOT = path.join(HERE, '..');
+// A node path that survives upgrades (see core/agents.js stableNode).
+const realOrNull = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+const NODE = stableNode({ execPath: process.execPath, pathDirs: (process.env.PATH || '').split(path.delimiter).filter(Boolean), resolve: realOrNull });
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 const tty = process.stderr.isTTY && !process.env.NO_COLOR;
@@ -91,6 +95,7 @@ async function cmdDaemon(args) {
 async function cmdHook(args) {
   const which = args[0];
   const input = await readStdin();
+  if (which === 'wake' && !wakeMode(process.env).wait) process.exit(0);
   const root = P.projectRoot(input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
   const { connectDaemon, pinLine } = await import('./mcp.js');
   let d;
@@ -134,7 +139,7 @@ function writeJson(file, obj) {
 }
 
 export function initProject(root, { hooks = true, origins = [], useGlobal = onPath('broizer') } = {}) {
-  const cmd = useGlobal ? ['broizer'] : [process.execPath, CLI];
+  const cmd = useGlobal ? ['broizer'] : [NODE.node, CLI];
   const readText = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
   const existing = { mcp: readJson(path.join(root, '.mcp.json')), settings: readJson(path.join(root, '.claude', 'settings.local.json')), config: readJson(path.join(root, '.broizer.json')), gitignore: readText('.gitignore') };
   const plan = planInit({ existing, cmd, hooks, origins });
@@ -159,7 +164,8 @@ function cmdInit(args) {
   say(`  ${bold('Claude Code')}  starts ${dim('broizer mcp')} on its own from .mcp.json (approve it once).`);
   if (!noHooks) say(`  ${dim('             hooks: SessionStart/Stop wake an idle session on new comments; UserPromptSubmit adds open ones to context.')}`);
   say(`  ${dim('             real push into a busy session (channels, research preview):')}\n  ${dim('             claude --dangerously-load-development-channels server:broizer')}`);
-  say(`  ${bold('Codex')}        ~/.codex/config.toml\n  ${dim(`             [mcp_servers.broizer]\n               command = ${JSON.stringify(cmd[0])}\n               args = ${JSON.stringify([...cmd.slice(1), 'mcp'])}`)}`);
+  say(`  ${bold('Codex')}        ~/.codex/config.toml ${dim('(approve: browser/claim/resolve are not read-only, so `codex exec` would refuse them)')}\n  ${dim(`             [mcp_servers.broizer]\n               command = ${JSON.stringify(cmd[0])}\n               args = ${JSON.stringify([...cmd.slice(1), 'mcp'])}\n               default_tools_approval_mode = "approve"`)}`);
+  say(`  ${bold('opencode')}     opencode mcp add broizer -- ${[...cmd, 'mcp'].join(' ')}`);
   say(`  ${bold('Cursor')}       .cursor/mcp.json\n  ${dim(`             {"mcpServers":{"broizer":{"command":${JSON.stringify(cmd[0])},"args":${JSON.stringify([...cmd.slice(1), 'mcp'])}}}}`)}`);
   say(`\n  Next: open your app and add ${dim('<script src="http://127.0.0.1:' + P.port() + '/t.js"></script>')}, or use the bookmarklet (${dim('broizer bookmarklet')}).\n`);
 }
@@ -171,14 +177,14 @@ const PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', 'dev.broizer.da
 
 function unitText() {
   const env = ['BROIZER_PORT', 'BROIZER_HOME'].filter((k) => process.env[k]).map((k) => `Environment=${k}=${process.env[k]}`).join('\n');
-  return `[Unit]\nDescription=broizer daemon (browser comments for coding agents)\n\n[Service]\nExecStart=${process.execPath} ${CLI} daemon\nRestart=always\nRestartSec=2\n${env}\n\n[Install]\nWantedBy=default.target\n`;
+  return `[Unit]\nDescription=broizer daemon (browser comments for coding agents)\n\n[Service]\nExecStart=${NODE.node} ${CLI} daemon\nRestart=always\nRestartSec=2\n${env}\n\n[Install]\nWantedBy=default.target\n`;
 }
 function plistText() {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.broizer.daemon</string>
-  <key>ProgramArguments</key><array><string>${process.execPath}</string><string>${CLI}</string><string>daemon</string></array>
+  <key>ProgramArguments</key><array><string>${NODE.node}</string><string>${CLI}</string><string>daemon</string></array>
   <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
   <key>StandardErrorPath</key><string>${path.join(P.stateDir(), 'daemon.log')}</string>
 </dict></plist>
@@ -195,8 +201,8 @@ async function installBrowser(dry) {
       if (r.status !== 0) throw new Error('npm install playwright-core failed');
     }
   }
-  const { findChrome } = await import('./browser/session.js');
-  const chrome = findChrome();
+  const { browserPath } = await import('./browser/session.js');
+  const chrome = await browserPath();
   if (chrome) row('browser', `${green('✓')} using ${chrome}`);
   else {
     row('browser', 'no Chrome found, downloading Chromium …');
@@ -208,6 +214,7 @@ async function cmdInstall(args) {
   const dry = !!flag(args, '--dry-run');
   const browser = !!flag(args, '--browser');
   head('install');
+  if (NODE.ephemeral) row(yellow('!'), `node is ${NODE.node}: a Nix store path that an upgrade or GC removes; put a stable node on PATH (e.g. nix profile install nixpkgs#nodejs) and re-run`);
   if (process.platform === 'linux') {
     if (dry) say(unitText());
     else {
