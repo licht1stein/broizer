@@ -1,22 +1,24 @@
 {
   "name": "telltale",
-  "version": "0.1.0",
-  "description": "Point at what's wrong in the browser; any coding agent picks it up over MCP or from a folder. Pins, console, errors and failed requests from a dependency-free injected script.",
+  "version": "0.2.0",
+  "description": "Comment on any web page like in Figma; your coding agents get it pushed over MCP and can drive the browser. One always-on local daemon, a dependency-free page script, a stdio MCP shim per agent.",
   "type": "module",
   "private": true,
   "bin": {
-    "telltale": "collector/cli.js"
+    "telltale": "src/cli.js"
   },
   "files": [
     "client/",
-    "collector/",
+    "src/",
+    "plugin/",
+    ".claude-plugin/",
     "README.md"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "start": "node collector/cli.js",
+    "start": "node src/cli.js daemon",
     "test": "node --test test/*.test.js",
     "smoke": "node test/smoke/e2e.mjs",
     "demo": "node examples/serve.mjs"
@@ -24,5 +26,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "playwright-core": "1.65.2"
   }
 }
