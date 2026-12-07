@@ -1,0 +1,7 @@
+{
+  "name": "telltale",
+  "version": "0.2.0",
+  "description": "Figma-style comments on your running app, pushed live to Claude Code; plus Wire-style browser control.",
+  "author": { "name": "licht1stein" },
+  "keywords": ["feedback", "browser", "comments", "playwright", "mcp"]
+}

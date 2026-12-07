@@ -1,0 +1,11 @@
+{
+  "name": "telltale",
+  "owner": { "name": "licht1stein" },
+  "plugins": [
+    {
+      "name": "telltale",
+      "source": "./plugin",
+      "description": "Figma-style comments on your running app, pushed live to Claude Code; plus Wire-style browser control."
+    }
+  ]
+}

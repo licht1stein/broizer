@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "telltale": { "command": "telltale", "args": ["mcp"] }
+  }
+}
