@@ -1,13 +1,13 @@
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "telltale hook wake", "asyncRewake": true, "timeout": 86400 }] }
+      { "hooks": [{ "type": "command", "command": "broizer hook wake", "asyncRewake": true, "timeout": 86400 }] }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "telltale hook wake", "asyncRewake": true, "timeout": 86400 }] }
+      { "hooks": [{ "type": "command", "command": "broizer hook wake", "asyncRewake": true, "timeout": 86400 }] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "telltale hook prompt", "timeout": 5 }] }
+      { "hooks": [{ "type": "command", "command": "broizer hook prompt", "timeout": 5 }] }
     ]
   }
 }

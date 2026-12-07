@@ -3,15 +3,15 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 export function bookmarklet(base, secret) {
   const src = `${base}/t.js?k=${encodeURIComponent(secret)}`;
-  return `javascript:(function(){if(window.__telltale)return;var s=document.createElement('script');s.src=${JSON.stringify(src)};s.setAttribute('data-telltale','');document.documentElement.appendChild(s)})()`;
+  return `javascript:(function(){if(window.__broizer)return;var s=document.createElement('script');s.src=${JSON.stringify(src)};s.setAttribute('data-broizer','');document.documentElement.appendChild(s)})()`;
 }
 
 export function landingPage({ base, secret, version, projects, agents, pins, sessions }) {
   const bm = bookmarklet(base, secret);
-  const tag = `<script src="${base}/t.js" data-telltale></script>`;
+  const tag = `<script src="${base}/t.js" data-broizer></script>`;
   const rows = (items, fn, empty) => (items.length ? items.map(fn).join('') : `<li class="muted">${empty}</li>`);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>telltale</title><style>
+<title>broizer</title><style>
 :root{--bg:#fafafa;--fg:#18181b;--muted:#71717a;--card:#fff;--line:#e4e4e7;--accent:#7c5cff}
 @media (prefers-color-scheme:dark){:root{--bg:#0b0b0e;--fg:#f4f4f5;--muted:#a1a1aa;--card:#15151a;--line:#27272a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif}
@@ -25,13 +25,13 @@ code,pre{font:13px/1.5 ui-monospace,Menlo,monospace}pre{background:var(--bg);bor
 .muted{color:var(--muted)}.pill{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font-size:12px;margin-left:6px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat{font-size:26px;font-weight:700}
 </style></head><body><main>
-<h1><span></span>telltale</h1><p class="sub">Comment on any page; your coding agents pick it up. Daemon v${esc(version)} on <code>${esc(base)}</code>.</p>
+<h1><span></span>broizer</h1><p class="sub">Comment on any page; your coding agents pick it up. Daemon v${esc(version)} on <code>${esc(base)}</code>.</p>
 <div class="grid"><div class="card"><h2>Agents</h2><div class="stat">${agents.length}</div></div><div class="card"><h2>Open comments</h2><div class="stat">${pins}</div></div><div class="card"><h2>Browser sessions</h2><div class="stat">${sessions.length}</div></div></div>
 <div class="card"><h2>Any website</h2><p>Drag this to your bookmarks bar, then click it on any page to start commenting:</p>
-<p><a class="bm" href="${esc(bm)}" onclick="event.preventDefault();alert('Drag me to the bookmarks bar.')">💬 telltale</a></p>
+<p><a class="bm" href="${esc(bm)}" onclick="event.preventDefault();alert('Drag me to the bookmarks bar.')">💬 broizer</a></p>
 <p class="muted">It carries this machine's key, which lets non-localhost pages talk to the daemon. Don't share it.</p></div>
 <div class="card"><h2>Your app (localhost)</h2><p>Add one tag in dev builds:</p><pre>${esc(tag)}</pre></div>
-<div class="card"><h2>Connected agents</h2><ul>${rows(agents, (a) => `<li>${esc(a.agent)}<span class="pill">${esc(a.name)}</span></li>`, 'None yet. In a project: <code>telltale init</code>, then start Claude Code.')}</ul></div>
+<div class="card"><h2>Connected agents</h2><ul>${rows(agents, (a) => `<li>${esc(a.agent)}<span class="pill">${esc(a.name)}</span></li>`, 'None yet. In a project: <code>broizer init</code>, then start Claude Code.')}</ul></div>
 <div class="card"><h2>Projects</h2><ul>${rows(projects, (p) => `<li>${esc(p.name)} <span class="muted">${esc(p.root)}</span>${(p.origins || []).map((o) => `<span class="pill">${esc(o)}</span>`).join('')}</li>`, 'None yet.')}</ul></div>
 </main></body></html>`;
 }

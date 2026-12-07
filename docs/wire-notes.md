@@ -1,8 +1,8 @@
-# Notes on Wire's browser control (what telltale borrowed)
+# Notes on Wire's browser control (what broizer borrowed)
 
 Wire is an earlier agent workspace project whose browser tool felt right to
 agents and to the human watching. This is a short read of how it worked,
-written from its code and design notes, so telltale could copy the good parts.
+written from its code and design notes, so broizer could copy the good parts.
 It contains no code, hostnames or credentials from that project.
 
 ## The agent-facing tool
@@ -59,9 +59,9 @@ It contains no code, hostnames or credentials from that project.
   `@playwright/cli`, which costs a Node spawn (about 0.5 to 1 s) per action and
   has no init-script flag, so persistent in-page UI needed workarounds.
 
-## What telltale took
+## What broizer took
 
-| Wire idea | In telltale |
+| Wire idea | In broizer |
 | --- | --- |
 | one `browser` tool, action enum, implicit open on `goto` | same (`src/mcp.js`, `src/browser.js`) |
 | snapshot with refs returned after every action | same, plus the human's open comments on that page and new console errors |
@@ -74,13 +74,13 @@ It contains no code, hostnames or credentials from that project.
 | closed shadow root, mount on `documentElement`, re-mount | same |
 | `bypassCSP`, LNA launch flag, `127.0.0.1` | same |
 
-## What telltale does differently
+## What broizer does differently
 
 - **Playwright as a library inside the daemon**, not a CLI per call: no spawn
   cost, real `addInitScript` (the comment UI and strip are on every page from
   the first paint), and console/network listeners that stay attached.
 - **Live push to the page** (SSE): Wire had no server-to-page channel, so its
-  strip couldn't show live agent status. telltale's strip, pins and threads
+  strip couldn't show live agent status. broizer's strip, pins and threads
   update live.
 - **The human's own tab can be driven too**, but only after they switch on
   "Let agents drive" in that tab; the strip stays visible with a Stop button

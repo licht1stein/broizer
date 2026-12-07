@@ -1,4 +1,4 @@
-/*! telltale page client: Figma-style comments for coding agents, plus the
+/*! broizer page client: Figma-style comments for coding agents, plus the
  *  "agent is driving" strip and agent cursor. One dependency-free file, served
  *  by the local daemon:  <script src="http://127.0.0.1:7717/t.js"></script>
  *  (or the bookmarklet on any site). It does nothing unless a page loads it.
@@ -6,7 +6,7 @@
  *  data-* options on the script tag: data-capture ("pins,console,errors,network"),
  *  data-console-levels, data-ui="false", data-hotkey="false", data-enabled="false".
  */
-(function telltale() {
+(function broizer() {
   'use strict';
 
   var VERSION = '0.2.0';
@@ -99,16 +99,16 @@
     if (typeof module === 'object' && module.exports) module.exports = helpers;
     return;
   }
-  if (window.__telltale && window.__telltale.installed) return;
+  if (window.__broizer && window.__broizer.installed) return;
   // Injected before the document exists (e.g. a Playwright init script): start once it does.
-  if (!document.documentElement) { document.addEventListener('DOMContentLoaded', telltale, { once: true }); return; }
+  if (!document.documentElement) { document.addEventListener('DOMContentLoaded', broizer, { once: true }); return; }
   if (!/^https?:$/.test(location.protocol)) return; // about:blank, file:, extensions
-  if (window.top !== window && !(window.__TELLTALE_CONFIG)) return; // top document only (Playwright pages are configured explicitly)
+  if (window.top !== window && !(window.__BROIZER_CONFIG)) return; // top document only (Playwright pages are configured explicitly)
 
   // ---------------------------------------------------------------- config
-  var G = window.__TELLTALE_CONFIG || {};
-  try { delete window.__TELLTALE_CONFIG; } catch (e) { window.__TELLTALE_CONFIG = undefined; }
-  var script = document.currentScript || document.querySelector('script[data-telltale]');
+  var G = window.__BROIZER_CONFIG || {};
+  try { delete window.__BROIZER_CONFIG; } catch (e) { window.__BROIZER_CONFIG = undefined; }
+  var script = document.currentScript || document.querySelector('script[data-broizer]');
   var ds = (script && script.dataset) || {};
   if (ds.enabled === 'false') return;
   var src = script && script.src ? script.src : '';
@@ -127,16 +127,16 @@
   var withK = function (u) { return key ? u + (u.indexOf('?') >= 0 ? '&' : '?') + 'k=' + encodeURIComponent(key) : u; };
 
   var tab;
-  try { tab = sessionStorage.getItem('telltale:tab'); } catch (e) {}
+  try { tab = sessionStorage.getItem('broizer:tab'); } catch (e) {}
   if (!tab) {
     tab = 't_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    try { sessionStorage.setItem('telltale:tab', tab); } catch (e) {}
+    try { sessionStorage.setItem('broizer:tab', tab); } catch (e) {}
   }
   var seq = 0;
   var origFetch = window.fetch ? window.fetch.bind(window) : null;
   var busy = false;
   var state = { installed: true, version: VERSION, tab: tab, base: base, session: SESSION };
-  window.__telltale = state;
+  window.__broizer = state;
 
   var LOOP = { 'localhost': 1, '127.0.0.1': 1, '[::1]': 1, '0.0.0.0': 1 };
   var normOrigin = function (u) {
@@ -331,7 +331,7 @@
   var pins = {}; // id -> pin (this origin)
   var agentsOnline = [];
   var control = false;
-  try { control = sessionStorage.getItem('telltale:control') === '1'; } catch (e) {}
+  try { control = sessionStorage.getItem('broizer:control') === '1'; } catch (e) {}
   function registerTab() {
     api('POST', '/tabs/' + tab, { url: scrubString(location.href), title: cap(document.title, 200), session: SESSION || null, control: SESSION ? undefined : control }).then(function (r) { if (r.agents) setAgents(r.agents); }, function () {});
   }
@@ -355,10 +355,10 @@
   // ===================================================================== UI
   if (!has('pins') || ds.ui === 'false') return;
 
-  var HOST_ID = '__telltale-host';
+  var HOST_ID = '__broizer-host';
   var host = document.createElement('div');
   host.id = HOST_ID;
-  host.setAttribute('data-telltale-ui', '');
+  host.setAttribute('data-broizer-ui', '');
   host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483646;';
   var shadow = host.attachShadow({ mode: 'closed' });
 
@@ -463,7 +463,7 @@
     '<div class="seg"><button data-f="open" class="on">Open</button><button data-f="resolved">Resolved</button><button data-f="all">All</button></div><div class="list"></div></div>' +
     '<div class="tb"><button class="bc" title="Comment (C)">' + ICON.comment + '<span class="kbd">C</span></button>' +
     '<button class="bl" title="All comments">' + ICON.list + '<span class="count">0</span></button><span class="sep"></span>' +
-    '<span class="dot" title="telltale daemon"></span><span class="presence"></span>' +
+    '<span class="dot" title="broizer daemon"></span><span class="presence"></span>' +
     (SESSION ? '' : '<button class="bd" title="Let agents drive this tab">' + ICON.wheel + '</button>') + '</div>' +
     '</div>';
 
@@ -482,8 +482,8 @@
 
   // cursor style lives in the page (the comment cursor must apply to page elements)
   var curStyle = document.createElement('style');
-  curStyle.id = '__telltale-cursor';
-  curStyle.textContent = 'html[data-telltale-commenting],html[data-telltale-commenting] *{cursor:url("data:image/svg+xml,' +
+  curStyle.id = '__broizer-cursor';
+  curStyle.textContent = 'html[data-broizer-commenting],html[data-broizer-commenting] *{cursor:url("data:image/svg+xml,' +
     encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M3 25V12a9 9 0 1 1 9 9H3z" fill="#7c5cff" stroke="#fff" stroke-width="2"/><path d="M9 11.5h7M9 15h4.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>') +
     '") 3 25,crosshair!important;user-select:none!important}';
 
@@ -507,7 +507,7 @@
     E.ui.appendChild(t);
     setTimeout(function () { t.remove(); }, 2200);
   }
-  function setConn(on) { E.dot.classList.toggle('live', on); E.dot.title = on ? 'Connected to telltale' : 'telltale daemon not reachable at ' + base; }
+  function setConn(on) { E.dot.classList.toggle('live', on); E.dot.title = on ? 'Connected to broizer' : 'broizer daemon not reachable at ' + base; }
   function setAgents(list) {
     agentsOnline = list;
     E.presence.textContent = '';
@@ -519,8 +519,8 @@
   function setCommenting(on) {
     ui.commenting = on;
     E.bc.classList.toggle('on', on);
-    if (on) { document.documentElement.setAttribute('data-telltale-commenting', ''); if (!curStyle.isConnected) (document.head || document.documentElement).appendChild(curStyle); }
-    else { document.documentElement.removeAttribute('data-telltale-commenting'); E.hover.style.display = 'none'; }
+    if (on) { document.documentElement.setAttribute('data-broizer-commenting', ''); if (!curStyle.isConnected) (document.head || document.documentElement).appendChild(curStyle); }
+    else { document.documentElement.removeAttribute('data-broizer-commenting'); E.hover.style.display = 'none'; }
   }
   function under(x, y) {
     var prev = host.style.display;
@@ -750,7 +750,7 @@
         b.remove();
         ui.bubble = null;
         delete ui.els.__draft;
-        createPin(text, d._el, d.anchor, d.region).then(function (pid) { renderMarkers(); openBubble(pid); }, function () { toast('Could not reach telltale at ' + base); });
+        createPin(text, d._el, d.anchor, d.region).then(function (pid) { renderMarkers(); openBubble(pid); }, function () { toast('Could not reach broizer at ' + base); });
         renderMarkers();
       } else {
         ta.value = '';
@@ -860,7 +860,7 @@
   if (E.bd) {
     E.bd.addEventListener('click', function () {
       control = !control;
-      try { sessionStorage.setItem('telltale:control', control ? '1' : ''); } catch (e) {}
+      try { sessionStorage.setItem('broizer:control', control ? '1' : ''); } catch (e) {}
       E.bd.classList.toggle('on', control);
       registerTab();
       drive({ live: control });

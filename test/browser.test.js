@@ -12,7 +12,7 @@ try { await import('playwright-core'); } catch { hasPlaywright = false; }
 const skip = !hasPlaywright ? 'playwright-core not installed' : !findChrome() ? 'no Chrome/Chromium found' : false;
 
 test('browser: goto/snapshot refs, click/fill by ref, eval, console, screenshot, human pins, Stop', { skip, timeout: 60000 }, async (t) => {
-  process.env.TELLTALE_HEADLESS = '1';
+  process.env.BROIZER_HEADLESS = '1';
   const root = project(tmpDir('tt-browser'), 'shop');
   const d = await daemon();
   const demo = await startDemo(0, '127.0.0.1', d.base);
@@ -43,7 +43,7 @@ test('browser: goto/snapshot refs, click/fill by ref, eval, console, screenshot,
   // pins created inside the agent's session belong to the agent's project
   const pushed = [];
   a.on('push', (e, x) => pushed.push([e, x]));
-  await b('eval', { code: '() => window.__telltale.pin("From the session", document.querySelector("h1"))' });
+  await b('eval', { code: '() => window.__broizer.pin("From the session", document.querySelector("h1"))' });
   const [, created] = await until(() => pushed.find(([e]) => e === 'pin.created'));
   assert.equal(created.pin.project, root);
 

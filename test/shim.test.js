@@ -17,7 +17,7 @@ test('Wire-style argument aliases and snapshot filter', () => {
   assert.match(filterText('- a', 'zzz'), /matched none/);
 });
 
-test('telltale mcp: tools, pushed notifications (channel, logging, resource), claim/reply/resolve', async (t) => {
+test('broizer mcp: tools, pushed notifications (channel, logging, resource), claim/reply/resolve', async (t) => {
   const base = tmpDir('tt-shim');
   const shop = project(base, 'shop', { origins: ['http://localhost:3000'] });
   const d = await daemon();
@@ -26,12 +26,12 @@ test('telltale mcp: tools, pushed notifications (channel, logging, resource), cl
   client.fallbackNotificationHandler = async (n) => got.push(n);
   client.setNotificationHandler(LoggingMessageNotificationSchema, async (n) => got.push(n));
   client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => got.push(n));
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd: shop, env: { ...process.env, TELLTALE_HOME: d.home, TELLTALE_PORT: String(d.port) }, stderr: 'ignore' }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd: shop, env: { ...process.env, BROIZER_HOME: d.home, BROIZER_PORT: String(d.port) }, stderr: 'ignore' }));
   t.after(async () => { await client.close(); await d.close(); });
   assert.ok(client.getServerCapabilities().experimental?.['claude/channel'], 'declares the Claude Code channel capability');
   const tools = (await client.listTools()).tools.map((x) => x.name).sort();
   for (const name of ['browser', 'claim', 'get_item', 'list_pending', 'recent_logs', 'reply', 'resolve', 'tabs', 'watch']) assert.ok(tools.includes(name), name);
-  await client.subscribeResource({ uri: 'telltale://pins/pending' });
+  await client.subscribeResource({ uri: 'broizer://pins/pending' });
   await until(async () => (await (await fetch(d.base + '/health')).json()).agents === 1);
 
   await post(d.base, '/events', { events: [pinEvent({ comment: 'Header overlaps the menu' })] }, { origin: 'http://localhost:3000' });
@@ -51,7 +51,7 @@ test('telltale mcp: tools, pushed notifications (channel, logging, resource), cl
   assert.equal((await call('claim', { id })).pin.claimed_by, 'claude-code@shop');
   await call('reply', { id, message: 'Fixing the z-index' });
   assert.equal((await call('resolve', { id, note: 'done' })).pin.status, 'resolved');
-  const res = await client.readResource({ uri: 'telltale://pins/pending' });
+  const res = await client.readResource({ uri: 'broizer://pins/pending' });
   assert.match(res.contents[0].text, /"pins": \[\]/);
 
   // watch: long-poll fallback for clients without push

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'demo');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 
-export function startDemo(port = 3000, host = '127.0.0.1', telltale = process.env.TELLTALE_BASE || 'http://127.0.0.1:7717') {
+export function startDemo(port = 3000, host = '127.0.0.1', broizer = process.env.BROIZER_BASE || 'http://127.0.0.1:7717') {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
@@ -19,7 +19,7 @@ export function startDemo(port = 3000, host = '127.0.0.1', telltale = process.en
     const file = path.join(ROOT, path.normalize(url.pathname === '/' ? '/index.html' : url.pathname));
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404, { 'content-type': 'text/html' }); return res.end('<!doctype html><html><head></head><body>not found</body></html>'); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
-    if (file.endsWith('.html')) return res.end(fs.readFileSync(file, 'utf8').replaceAll('__TELLTALE__', telltale));
+    if (file.endsWith('.html')) return res.end(fs.readFileSync(file, 'utf8').replaceAll('__BROIZER__', broizer));
     fs.createReadStream(file).pipe(res);
   });
   return new Promise((resolve) => server.listen(port, host, () => resolve(server)));
@@ -27,5 +27,5 @@ export function startDemo(port = 3000, host = '127.0.0.1', telltale = process.en
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] || 3000);
-  startDemo(port).then(() => console.log(`demo app on http://127.0.0.1:${port}  (open it; the telltale daemon must be running)`));
+  startDemo(port).then(() => console.log(`demo app on http://127.0.0.1:${port}  (open it; the broizer daemon must be running)`));
 }

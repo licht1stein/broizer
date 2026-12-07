@@ -14,7 +14,7 @@ test('HTTP: Host check, origin policy, install key, script, health', async (t) =
   assert.equal((await fetch(d.base + '/health')).status, 200);
   const js = await fetch(d.base + '/t.js');
   assert.match(js.headers.get('content-type'), /javascript/);
-  assert.match(await js.text(), /telltale/);
+  assert.match(await js.text(), /broizer/);
   assert.equal((await post(d.base, '/events', { events: [pinEvent()] }, LOCAL)).status, 200, 'loopback origin ok');
   assert.equal((await post(d.base, '/events', { events: [pinEvent()] }, { origin: 'https://evil.test' })).status, 403);
   assert.equal((await post(d.base, '/events', { events: [pinEvent()] }, { origin: 'null' })).status, 403);

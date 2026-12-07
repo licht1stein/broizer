@@ -16,7 +16,7 @@ export function tmpDir(name = 'tt') {
 export function project(base, name, config) {
   const dir = path.join(base, name);
   fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
-  if (config) fs.writeFileSync(path.join(dir, '.telltale.json'), JSON.stringify(config));
+  if (config) fs.writeFileSync(path.join(dir, '.broizer.json'), JSON.stringify(config));
   return dir;
 }
 

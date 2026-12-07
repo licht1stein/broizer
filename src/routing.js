@@ -1,5 +1,5 @@
 // Which project does a page belong to?
-//   1. an origin listed in a project's .telltale.json ("origins")
+//   1. an origin listed in a project's .broizer.json ("origins")
 //   2. a localhost origin whose port is served by a process running inside a
 //      project (Linux: /proc, macOS: lsof), e.g. the Vite server you started
 //      in ~/code/app routes to ~/code/app

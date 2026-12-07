@@ -40,7 +40,7 @@ export async function listenUnix(file, handler) {
       c.once('connect', () => { c.destroy(); resolve(true); });
       c.once('error', () => resolve(false));
     });
-    if (alive) throw Object.assign(new Error('another telltale daemon is already listening on ' + file), { code: 'EADDRINUSE' });
+    if (alive) throw Object.assign(new Error('another broizer daemon is already listening on ' + file), { code: 'EADDRINUSE' });
     fs.unlinkSync(file);
   }
   const sockets = new Set();
@@ -96,14 +96,14 @@ export function connectUnix(file, { timeoutMs = 2000 } = {}) {
       });
       socket.on('error', () => {});
       socket.on('close', () => {
-        for (const p of pending.values()) p.reject(new Error('telltale daemon connection closed'));
+        for (const p of pending.values()) p.reject(new Error('broizer daemon connection closed'));
         pending.clear();
         client.closed = true;
         client.emit('close');
       });
       client.call = (method, params = {}) =>
         new Promise((res, rej) => {
-          if (client.closed) return rej(new Error('telltale daemon connection closed'));
+          if (client.closed) return rej(new Error('broizer daemon connection closed'));
           const id = next++;
           pending.set(id, { resolve: res, reject: rej });
           send(socket, { id, method, params });

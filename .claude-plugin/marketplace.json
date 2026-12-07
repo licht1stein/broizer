@@ -1,9 +1,9 @@
 {
-  "name": "telltale",
+  "name": "broizer",
   "owner": { "name": "licht1stein" },
   "plugins": [
     {
-      "name": "telltale",
+      "name": "broizer",
       "source": "./plugin",
       "description": "Figma-style comments on your running app, pushed live to Claude Code; plus Wire-style browser control."
     }

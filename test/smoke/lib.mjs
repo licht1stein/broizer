@@ -79,7 +79,7 @@ export async function humanBrowser(work, width = 1280, height = 820) {
   return page;
 }
 
-// An MCP agent: the SDK client spawning `telltale mcp` in a project dir,
+// An MCP agent: the SDK client spawning `broizer mcp` in a project dir,
 // recording every pushed notification.
 export async function agent(name, cwd, env) {
   const client = new Client({ name, version: '1.0' });
@@ -103,8 +103,8 @@ export async function agent(name, cwd, env) {
 export function project(base, name, extra = {}) {
   const dir = path.join(base, name);
   fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
-  if (extra.config) fs.writeFileSync(path.join(dir, '.telltale.json'), JSON.stringify(extra.config));
+  if (extra.config) fs.writeFileSync(path.join(dir, '.broizer.json'), JSON.stringify(extra.config));
   return dir;
 }
 
-export const tmp = (p = 'telltale-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
+export const tmp = (p = 'broizer-') => fs.mkdtempSync(path.join(os.tmpdir(), p));

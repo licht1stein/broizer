@@ -1,4 +1,6 @@
-# telltale
+# broizer
+
+> Previously called *telltale*. The repo moved to licht1stein/broizer; GitHub redirects the old URL.
 
 Leave Figma-style comments on your running app, and have your coding agent
 **get them pushed live**, reply in the thread, and resolve them. The agent can
@@ -7,7 +9,7 @@ the page it drives.
 
 - **One daemon per machine**, always on. Browsers talk to it over HTTP on
   `127.0.0.1:7717`; agents talk to it over a Unix socket.
-- **No server to babysit.** `telltale install` makes it a login service; and
+- **No server to babysit.** `broizer install` makes it a login service; and
   if it isn't running, the agent's MCP shim starts it.
 - **Any project, any site.** The page's origin decides which project (and so
   which agent) gets a comment. Unknown sites land in a shared inbox.
@@ -34,17 +36,17 @@ flowchart LR
   subgraph PW["Playwright session (optional)"]
     PWP["agent-driven page<br/>same UI + driving strip"]
   end
-  subgraph D["telltale daemon (one per machine)"]
+  subgraph D["broizer daemon (one per machine)"]
     HTTP["HTTP 127.0.0.1:7717<br/>/t.js /events /live (SSE)"]
     R["router<br/>origin → project"]
-    S[("pins + events<br/>~/.local/state/telltale")]
+    S[("pins + events<br/>~/.local/state/broizer")]
     SOCK["Unix socket 0600<br/>JSON-RPC + pushes"]
   end
   subgraph A1["Claude Code in ~/code/shop"]
-    M1["telltale mcp (stdio shim)"]
+    M1["broizer mcp (stdio shim)"]
   end
   subgraph A2["Codex / Cursor in ~/code/admin"]
-    M2["telltale mcp"]
+    M2["broizer mcp"]
   end
   UI -- "comment" --> HTTP
   HTTP -- "SSE: replies, claims, resolves" --> UI
@@ -70,37 +72,37 @@ Requires Node 20+. The repo is private, so install from GitHub (needs your
 GitHub access) or from a clone:
 
 ```bash
-npm i -g github:licht1stein/telltale        # or: git clone … && cd telltale && npm i && npm link
-telltale install                            # login service (systemd user unit / launchd agent)
-telltale install --browser                  # optional: Playwright for agent browser control
+npm i -g github:licht1stein/broizer        # or: git clone … && cd broizer && npm i && npm link
+broizer install                            # login service (systemd user unit / launchd agent)
+broizer install --browser                  # optional: Playwright for agent browser control
 ```
 
 In each project you want comments for:
 
 ```bash
 cd ~/code/shop
-telltale init        # writes .mcp.json (auto-starts `telltale mcp`) + Claude Code hooks
+broizer init        # writes .mcp.json (auto-starts `broizer mcp`) + Claude Code hooks
 ```
 
 Then load the comment UI in your app, one of:
 
 - **Bookmarklet** (any site, nothing to change): open http://127.0.0.1:7717,
-  drag *telltale* to your bookmarks bar, click it on the page.
-- **Script tag** in your dev build: `<script src="http://127.0.0.1:7717/t.js" data-telltale></script>`
-  (`telltale snippet` prints it).
+  drag *broizer* to your bookmarks bar, click it on the page.
+- **Script tag** in your dev build: `<script src="http://127.0.0.1:7717/t.js" data-broizer></script>`
+  (`broizer snippet` prints it).
 - **Let the agent open the page** with the `browser` tool: the UI is injected
   into Playwright pages automatically.
 
 That's it: start Claude Code in the project, leave a comment, watch it get
-picked up. `telltale status` shows the daemon, connected agents, open tabs and
+picked up. `broizer status` shows the daemon, connected agents, open tabs and
 browser sessions.
 
 ### Routing pages to projects
 
 In order:
 
-1. `.telltale.json` in the project root: `{ "origins": ["https://staging.shop.test", "http://localhost:5173"] }`
-   (`telltale init --origin URL` adds one).
+1. `.broizer.json` in the project root: `{ "origins": ["https://staging.shop.test", "http://localhost:5173"] }`
+   (`broizer init --origin URL` adds one).
 2. For localhost pages: whichever process listens on that port, and which
    registered project its working directory is in (Linux `/proc`, macOS `lsof`).
    So `npm run dev` inside `~/code/shop` just works.
@@ -113,33 +115,33 @@ project.
 ## How push works in Claude Code
 
 Claude Code acts on new comments without you asking, through three paths
-(set up by `telltale init` or the plugin):
+(set up by `broizer init` or the plugin):
 
 | Path | What happens | Status |
 | --- | --- | --- |
-| **asyncRewake hooks** (`SessionStart`, `Stop` → `telltale hook wake`) | The hook runs in the background and blocks on the daemon. When a comment arrives it exits with code 2; Claude Code wakes the session and shows the comment as a system reminder, even if Claude was idle. | Works by default |
-| **UserPromptSubmit hook** (`telltale hook prompt`) | Each time you send a message, open comments for this project are added as context. | Works by default |
-| **Channels** (`notifications/claude/channel`) | The MCP server declares the `claude/channel` capability and pushes each comment and reply straight into the running session. | Research preview: start Claude with `claude --dangerously-load-development-channels server:telltale`; Team/Enterprise orgs must allow channels |
+| **asyncRewake hooks** (`SessionStart`, `Stop` → `broizer hook wake`) | The hook runs in the background and blocks on the daemon. When a comment arrives it exits with code 2; Claude Code wakes the session and shows the comment as a system reminder, even if Claude was idle. | Works by default |
+| **UserPromptSubmit hook** (`broizer hook prompt`) | Each time you send a message, open comments for this project are added as context. | Works by default |
+| **Channels** (`notifications/claude/channel`) | The MCP server declares the `claude/channel` capability and pushes each comment and reply straight into the running session. | Research preview: start Claude with `claude --dangerously-load-development-channels server:broizer`; Team/Enterprise orgs must allow channels |
 
-If you enable channels you can drop the hooks (`telltale init --no-hooks`) to
+If you enable channels you can drop the hooks (`broizer init --no-hooks`) to
 avoid getting each comment twice.
 
 Other MCP clients get standard notifications: `notifications/resources/updated`
-for the subscribed `telltale://pins/pending` resource, `resources/list_changed`,
+for the subscribed `broizer://pins/pending` resource, `resources/list_changed`,
 and a `notifications/message` log line per comment. Clients that ignore
 notifications can call the `watch` tool (blocks until the next comment), and
-`telltale mcp --on-pin "cmd"` runs a command per comment (`TELLTALE_PIN_ID`,
-`TELLTALE_PIN_NUMBER`, `TELLTALE_PIN_URL`, `TELLTALE_PROJECT` in the env).
+`broizer mcp --on-pin "cmd"` runs a command per comment (`BROIZER_PIN_ID`,
+`BROIZER_PIN_NUMBER`, `BROIZER_PIN_URL`, `BROIZER_PROJECT` in the env).
 
 ### Install as a Claude Code plugin instead of `init`
 
 ```text
-/plugin marketplace add licht1stein/telltale
-/plugin install telltale@telltale
+/plugin marketplace add licht1stein/broizer
+/plugin install broizer@broizer
 ```
 
 The plugin brings the MCP server and the same hooks to every project (it
-still needs the `telltale` command on your PATH).
+still needs the `broizer` command on your PATH).
 
 ### Codex, Cursor and others
 
@@ -147,14 +149,14 @@ Any MCP client can launch the shim from the project directory:
 
 ```toml
 # ~/.codex/config.toml
-[mcp_servers.telltale]
-command = "telltale"
+[mcp_servers.broizer]
+command = "broizer"
 args = ["mcp"]
 ```
 
 ```json
 // .cursor/mcp.json
-{ "mcpServers": { "telltale": { "command": "telltale", "args": ["mcp"] } } }
+{ "mcpServers": { "broizer": { "command": "broizer", "args": ["mcp"] } } }
 ```
 
 The project is the git root of the working directory (or `CLAUDE_PROJECT_DIR`).
@@ -195,8 +197,8 @@ One `browser` tool with an `action`: `goto`, `reload`, `back`, `snapshot`,
   `goto`. Switch it off any time; the strip stays visible while it's on.
 
 Playwright needs `playwright-core` (an optional dependency) and Chrome or
-Chromium: `telltale install --browser` sets that up and uses system Chrome
-when it finds one (`TELLTALE_CHROME` to point elsewhere).
+Chromium: `broizer install --browser` sets that up and uses system Chrome
+when it finds one (`BROIZER_CHROME` to point elsewhere).
 
 ## The page UI
 
@@ -215,9 +217,9 @@ Script tag options: `data-capture="pins,console,errors,network"`,
 
 ## Where things live
 
-- State: `$TELLTALE_HOME` or `~/.local/state/telltale` (`~/Library/Application Support/telltale` on macOS):
+- State: `$BROIZER_HOME` or `~/.local/state/broizer` (`~/Library/Application Support/broizer` on macOS):
   `data/pins/*.json`, `data/events.jsonl`, `projects.json`, `secret`, `daemon.json`.
-- Socket: `$XDG_RUNTIME_DIR/telltale/agent.sock` (else in the state dir), mode 0600.
+- Socket: `$XDG_RUNTIME_DIR/broizer/agent.sock` (else in the state dir), mode 0600.
 - Per project: `.feedback/` mirror (`pins/<id>.json`, `PENDING.md`,
   `events.jsonl`, its own `.gitignore`), so agents without MCP can still read it.
 
@@ -271,12 +273,12 @@ landing page (it carries the install key). Don't expose port 7717 publicly.
 npm install
 npm test                                      # unit + integration (node --test)
 npm run smoke                                 # full end-to-end with headless Chrome
-TELLTALE_SCREENSHOTS=docs/img npm run smoke   # refresh the README screenshots
+BROIZER_SCREENSHOTS=docs/img npm run smoke   # refresh the README screenshots
 npm run demo                                  # demo app on :3000 (daemon must be running)
 ```
 
 The smoke test runs the real daemon, two projects with their own dev servers
-and their own MCP agents (SDK stdio clients spawning `telltale mcp`), and a
+and their own MCP agents (SDK stdio clients spawning `broizer mcp`), and a
 headless Chrome as the human: it comments through the UI, checks the push
 arrives without polling, claims/replies/resolves and watches the page update,
 drives Playwright by ref, controls the human's tab after opt-in, checks

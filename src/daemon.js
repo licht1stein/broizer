@@ -1,8 +1,8 @@
-// The telltale daemon: one per machine, always on.
+// The broizer daemon: one per machine, always on.
 //   HTTP on 127.0.0.1:<port>  for browsers: serves t.js, takes comments and
 //                             logs, streams live updates (SSE), relays
 //                             commands to tabs the human lets the agent drive
-//   Unix socket (0600)        for agents: `telltale mcp` shims connect here,
+//   Unix socket (0600)        for agents: `broizer mcp` shims connect here,
 //                             register their project, get pins pushed
 import http from 'node:http';
 import fs from 'node:fs';
@@ -56,7 +56,7 @@ export async function startDaemon(opts = {}) {
   const port = opts.port ?? P.port();
   const sock = opts.socket || P.socketPath();
   const secret = opts.secret || P.secret();
-  const log = opts.log || ((...a) => console.error('[telltale]', ...a));
+  const log = opts.log || ((...a) => console.error('[broizer]', ...a));
   const store = new Store(path.join(home, 'data'), { mirror: opts.mirror !== false });
   const router = new Router({ file: path.join(home, 'projects.json'), cwdForPort: opts.cwdForPort });
   const agents = new Set(); // agent connections
@@ -66,7 +66,7 @@ export async function startDaemon(opts = {}) {
   const waiters = new Map(); // claude session id -> { resolve }
   let baseUrl = '';
 
-  const initScript = (session) => `window.__TELLTALE_CONFIG = ${JSON.stringify({ base: baseUrl, k: secret, session, capture: 'pins' })};\n` + fs.readFileSync(CLIENT_PATH, 'utf8');
+  const initScript = (session) => `window.__BROIZER_CONFIG = ${JSON.stringify({ base: baseUrl, k: secret, session, capture: 'pins' })};\n` + fs.readFileSync(CLIENT_PATH, 'utf8');
   const pageKey = (u) => { try { const x = new URL(u); return normalizeOrigin(x.origin) + x.pathname; } catch { return null; } };
   const browsers = new Browsers({
     initScript,
@@ -124,12 +124,12 @@ export async function startDaemon(opts = {}) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' });
       return res.end(b);
     }
-    if (req.method === 'GET' && (route === '/t.js' || route === '/telltale.js')) {
+    if (req.method === 'GET' && (route === '/t.js' || route === '/broizer.js')) {
       const b = fs.readFileSync(CLIENT_PATH);
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'content-length': b.length, ...cors(req) });
       return res.end(b);
     }
-    if (req.method === 'GET' && route === '/health') return json(res, 200, { ok: true, name: 'telltale', version: VERSION, agents: agentNames().length }, req);
+    if (req.method === 'GET' && route === '/health') return json(res, 200, { ok: true, name: 'broizer', version: VERSION, agents: agentNames().length }, req);
 
     let body = null;
     if (req.method === 'POST') {
@@ -195,7 +195,7 @@ export async function startDaemon(opts = {}) {
     if (req.method === 'GET' && route === '/live') {
       const tab = url.searchParams.get('tab') || '';
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', ...cors(req) });
-      res.write(': telltale\n\n');
+      res.write(': broizer\n\n');
       const client = { res, origin, tab };
       sse.add(client);
       const t = tabs.get(tab);
@@ -212,8 +212,8 @@ export async function startDaemon(opts = {}) {
   // Send a command to a human's tab that has "let agents drive" switched on.
   function liveCmd(tabId, action, args, agent) {
     const t = tabs.get(tabId);
-    if (!t || !hasSse(tabId)) return Promise.reject(new Error(`tab ${tabId} is not connected (is the page open with telltale loaded?)`));
-    if (!t.control) return Promise.reject(new Error(`the human has not allowed agent control on tab ${tabId}; ask them to switch on "Let agents drive" in the telltale toolbar, or use a Playwright session (omit "tab")`));
+    if (!t || !hasSse(tabId)) return Promise.reject(new Error(`tab ${tabId} is not connected (is the page open with broizer loaded?)`));
+    if (!t.control) return Promise.reject(new Error(`the human has not allowed agent control on tab ${tabId}; ask them to switch on "Let agents drive" in the broizer toolbar, or use a Playwright session (omit "tab")`));
     const id = newId('c');
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { cmds.delete(id); reject(new Error(`tab ${tabId} did not answer "${action}" within 15 s`)); }, 15000);

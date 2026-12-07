@@ -17,7 +17,7 @@ function run(args, { input, env = {}, cwd } = {}) {
   });
 }
 
-test('init writes .mcp.json, Claude Code hooks, .telltale.json and .gitignore, idempotently', () => {
+test('init writes .mcp.json, Claude Code hooks, .broizer.json and .gitignore, idempotently', () => {
   const root = project(tmpDir('tt-init'), 'app');
   fs.mkdirSync(path.join(root, '.claude'));
   fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules');
@@ -25,7 +25,7 @@ test('init writes .mcp.json, Claude Code hooks, .telltale.json and .gitignore, i
   initProject(root, { origins: ['https://staging.app.test'], useGlobal: true });
   initProject(root, { origins: ['https://staging.app.test'], useGlobal: true });
   const mcp = JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8'));
-  assert.deepEqual(mcp.mcpServers.telltale, { command: 'telltale', args: ['mcp'] });
+  assert.deepEqual(mcp.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
   const s = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf8'));
   assert.equal(s.model, 'x', 'keeps other settings');
   assert.equal(s.hooks.Stop.length, 2, 'keeps the user hook, adds ours once');
@@ -33,16 +33,16 @@ test('init writes .mcp.json, Claude Code hooks, .telltale.json and .gitignore, i
   assert.equal(wake.asyncRewake, true);
   assert.ok(s.hooks.SessionStart[0].hooks[0].asyncRewake);
   assert.match(s.hooks.UserPromptSubmit[0].hooks[0].command, /hook prompt/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.telltale.json'), 'utf8')).origins, ['https://staging.app.test']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.broizer.json'), 'utf8')).origins, ['https://staging.app.test']);
   assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), 'node_modules\n.feedback/\n');
   const noHooks = project(tmpDir('tt-init'), 'b');
   initProject(noHooks, { hooks: false, useGlobal: false });
   assert.ok(!fs.existsSync(path.join(noHooks, '.claude')));
-  assert.match(JSON.parse(fs.readFileSync(path.join(noHooks, '.mcp.json'), 'utf8')).mcpServers.telltale.args.join(' '), /cli\.js mcp/);
+  assert.match(JSON.parse(fs.readFileSync(path.join(noHooks, '.mcp.json'), 'utf8')).mcpServers.broizer.args.join(' '), /cli\.js mcp/);
 });
 
 test('install --dry-run prints the service definition', async () => {
-  const r = await run(['install', '--dry-run'], { env: { TELLTALE_HOME: tmpDir('tt-inst') } });
+  const r = await run(['install', '--dry-run'], { env: { BROIZER_HOME: tmpDir('tt-inst') } });
   assert.equal(r.code, 0);
   assert.match(r.out + r.err, process.platform === 'darwin' ? /<plist/ : /Restart=always/);
   assert.match(r.out + r.err, /cli\.js daemon/);
@@ -52,7 +52,7 @@ test('hooks: prompt adds open comments as context; wake exits 2 on a new comment
   const root = project(tmpDir('tt-hook'), 'shop', { origins: ['http://localhost:3000'] });
   const d = await daemon();
   t.after(() => d.close());
-  const env = { TELLTALE_HOME: d.home, TELLTALE_PORT: String(d.port) };
+  const env = { BROIZER_HOME: d.home, BROIZER_PORT: String(d.port) };
   const quiet = await run(['hook', 'prompt'], { env, input: JSON.stringify({ session_id: 's', cwd: root }) });
   assert.equal(quiet.code, 0);
   assert.equal(quiet.out.trim(), '', 'nothing to say without open comments');
@@ -73,7 +73,7 @@ test('hooks: prompt adds open comments as context; wake exits 2 on a new comment
 test('status and bookmarklet', async (t) => {
   const d = await daemon();
   t.after(() => d.close());
-  const env = { TELLTALE_HOME: d.home, TELLTALE_PORT: String(d.port) };
+  const env = { BROIZER_HOME: d.home, BROIZER_PORT: String(d.port) };
   const s = await run(['status'], { env });
   assert.match(s.out + s.err, /running/);
   const b = await run(['bookmarklet'], { env });
@@ -83,9 +83,9 @@ test('status and bookmarklet', async (t) => {
 
 test('Claude Code plugin files are valid and match what init writes', () => {
   const read = (f) => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8'));
-  assert.equal(read('plugin/.claude-plugin/plugin.json').name, 'telltale');
+  assert.equal(read('plugin/.claude-plugin/plugin.json').name, 'broizer');
   assert.equal(read('.claude-plugin/marketplace.json').plugins[0].source, './plugin');
-  assert.deepEqual(read('plugin/.mcp.json').mcpServers.telltale, { command: 'telltale', args: ['mcp'] });
+  assert.deepEqual(read('plugin/.mcp.json').mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
   const hooks = read('plugin/hooks/hooks.json').hooks;
   const root = project(tmpDir('tt-plugin'), 'x');
   initProject(root, { useGlobal: true });

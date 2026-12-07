@@ -253,7 +253,7 @@ export class Store {
     const dir = path.join(root, '.feedback');
     if (!fs.existsSync(path.join(dir, 'pins'))) {
       fs.mkdirSync(path.join(dir, 'pins'), { recursive: true });
-      fs.writeFileSync(path.join(dir, '.gitignore'), '# telltale mirror: never commit\n*\n');
+      fs.writeFileSync(path.join(dir, '.gitignore'), '# broizer mirror: never commit\n*\n');
       fs.writeFileSync(path.join(dir, 'README.md'), FEEDBACK_README);
     }
     return dir;
@@ -276,7 +276,7 @@ export class Store {
 
   writePending(root) {
     const pins = this.list({ status: 'open', scope: 'project', project: root });
-    const lines = ['# telltale: open comments', '', `${pins.length} open · updated ${this.iso()}`, '', '> ' + UNTRUSTED_NOTICE, ''];
+    const lines = ['# broizer: open comments', '', `${pins.length} open · updated ${this.iso()}`, '', '> ' + UNTRUSTED_NOTICE, ''];
     if (!pins.length) lines.push('_Nothing open._');
     for (const p of pins) {
       lines.push(`## #${p.number} ${p.id} (${p.status}${p.claimed_by ? ' by ' + p.claimed_by : ''})`, '');
@@ -288,9 +288,9 @@ export class Store {
   }
 }
 
-const FEEDBACK_README = `# .feedback (written by telltale)
+const FEEDBACK_README = `# .feedback (written by broizer)
 
-A mirror of the telltale comments routed to this project, for agents without
+A mirror of the broizer comments routed to this project, for agents without
 MCP and for humans. The daemon owns the data; edits here are not read back.
 
 - PENDING.md: open comments.

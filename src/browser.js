@@ -1,7 +1,7 @@
 // Full browser control through Playwright (optional dependency).
 //
 // Named sessions, opened implicitly by the first `goto` (no separate "open"
-// step, as in Wire). Every page gets the telltale client injected, so the
+// step, as in Wire). Every page gets the broizer client injected, so the
 // human can comment on the page the agent is driving and sees a "driving"
 // strip with a Stop button. Actions that change the page return a fresh
 // accessibility snapshot with element refs inline.
@@ -15,7 +15,7 @@ const CHROME_PATHS = [
 ];
 
 export function findChrome() {
-  if (process.env.TELLTALE_CHROME) return process.env.TELLTALE_CHROME;
+  if (process.env.BROIZER_CHROME) return process.env.BROIZER_CHROME;
   return CHROME_PATHS.find((p) => fs.existsSync(p)) || null;
 }
 
@@ -23,7 +23,7 @@ export async function loadChromium() {
   try {
     return (await import('playwright-core')).chromium;
   } catch {
-    throw new Error('Browser control needs Playwright. Run `telltale install --browser` (installs playwright-core and, if no Chrome is found, Chromium).');
+    throw new Error('Browser control needs Playwright. Run `broizer install --browser` (installs playwright-core and, if no Chrome is found, Chromium).');
   }
 }
 
@@ -53,7 +53,7 @@ export class Browsers {
   async open(name, { project, headless, agent } = {}) {
     const chromium = await loadChromium();
     const executablePath = findChrome() || undefined;
-    const hl = headless ?? (process.env.TELLTALE_HEADLESS ? process.env.TELLTALE_HEADLESS !== '0' : !hasDisplay());
+    const hl = headless ?? (process.env.BROIZER_HEADLESS ? process.env.BROIZER_HEADLESS !== '0' : !hasDisplay());
     const browser = await chromium.launch({ headless: hl, executablePath, args: [
       // Wire's lesson: since Chrome 138 a public page talking to a loopback
       // address waits on a Local Network Access prompt nobody answers in an
@@ -95,7 +95,7 @@ export class Browsers {
   }
 
   async fxDrive(s, state) {
-    await s.page?.evaluate((st) => window.__telltale && window.__telltale.drive(st), { agent: s.agent, paused: s.paused, session: s.name, ...state }).catch(() => {});
+    await s.page?.evaluate((st) => window.__broizer && window.__broizer.drive(st), { agent: s.agent, paused: s.paused, session: s.name, ...state }).catch(() => {});
   }
 
   // Animate the agent cursor onto the element before acting, Wire-style.
@@ -103,7 +103,7 @@ export class Browsers {
     try {
       const box = await locator.boundingBox({ timeout: 2000 });
       if (!box) return;
-      await s.page.evaluate((a) => window.__telltale && window.__telltale.fx(a), { x: box.x, y: box.y, width: box.width, height: box.height, label, agent: s.agent });
+      await s.page.evaluate((a) => window.__broizer && window.__broizer.fx(a), { x: box.x, y: box.y, width: box.width, height: box.height, label, agent: s.agent });
       await sleep(380);
     } catch {}
   }

@@ -1,5 +1,5 @@
 // Server-side secret scrubbing. The browser client scrubs too (see
-// client/telltale.js), but the collector never trusts that it did: every
+// client/broizer.js), but the collector never trusts that it did: every
 // string that reaches disk goes through scrubValue() first.
 
 export const REDACTED = '[REDACTED]';

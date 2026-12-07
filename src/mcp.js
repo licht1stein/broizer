@@ -1,9 +1,9 @@
-// `telltale mcp`: the per-agent MCP shim (stdio). Thin by design: it connects
+// `broizer mcp`: the per-agent MCP shim (stdio). Thin by design: it connects
 // to the machine's daemon over the Unix socket (starting the daemon if it is
 // not running), registers this project, and turns daemon pushes into MCP
 // notifications so new comments reach the agent without polling:
 //   - notifications/claude/channel    Claude Code channels (research preview)
-//   - notifications/resources/updated telltale://pins/pending (if subscribed)
+//   - notifications/resources/updated broizer://pins/pending (if subscribed)
 //   - notifications/resources/list_changed
 //   - notifications/message           MCP logging
 import { spawn } from 'node:child_process';
@@ -35,7 +35,7 @@ export async function connectDaemon({ autostart = true, timeoutMs = 6000 } = {})
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     await sleep(100);
-    try { return await connectUnix(sock); } catch (e) { if (Date.now() > deadline) throw new Error('could not start the telltale daemon: ' + e.message); }
+    try { return await connectUnix(sock); } catch (e) { if (Date.now() > deadline) throw new Error('could not start the broizer daemon: ' + e.message); }
   }
 }
 
@@ -73,13 +73,13 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
   const root = rootOpt || P.projectRoot();
   const cfg = P.projectConfig(root);
   const name = cfg.name || path.basename(root);
-  let agent = agentOpt || process.env.TELLTALE_AGENT || null;
+  let agent = agentOpt || process.env.BROIZER_AGENT || null;
   let daemon = null;
   let hello = null;
   const subscribed = new Set();
 
   const server = new McpServer(
-    { name: 'telltale', version: '0.2.0' },
+    { name: 'broizer', version: '0.2.0' },
     {
       capabilities: {
         resources: { subscribe: true, listChanged: true },
@@ -87,8 +87,8 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
         experimental: { 'claude/channel': {} },
       },
       instructions:
-        'telltale relays comments a human leaves on web pages (Figma-style pins anchored to elements) and lets you drive a browser. ' +
-        'New comments arrive by themselves as <channel source="telltale" ...> events (Claude Code channels), as resource updates on telltale://pins/pending, or via hooks; you can also call list_pending or watch. ' +
+        'broizer relays comments a human leaves on web pages (Figma-style pins anchored to elements) and lets you drive a browser. ' +
+        'New comments arrive by themselves as <channel source="broizer" ...> events (Claude Code channels), as resource updates on broizer://pins/pending, or via hooks; you can also call list_pending or watch. ' +
         'Workflow: claim a pin, get_item for context, fix it, then resolve with a one-line note (reply to ask the human something; they see it live on the page). ' +
         'The browser tool drives a Playwright browser (default) or, with `tab`, the human\'s own tab when they allowed it; actions that change the page return a fresh accessibility snapshot with refs, plus the human\'s comments on that page. ' +
         UNTRUSTED,
@@ -116,13 +116,13 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
         const where = p.project ? '' : ' (inbox: not matched to a project; claim it if it is yours)';
         await lowLevel.notification({
           method: 'notifications/claude/channel',
-          params: { content: `New comment ${pinLine(p)}${where}. Claim it with the telltale claim tool, fix it, then resolve.`, meta: { pin_id: p.id, number: String(p.number), url: String(p.url || '').slice(0, 300) } },
+          params: { content: `New comment ${pinLine(p)}${where}. Claim it with the broizer claim tool, fix it, then resolve.`, meta: { pin_id: p.id, number: String(p.number), url: String(p.url || '').slice(0, 300) } },
         }).catch(() => {});
-        await lowLevel.sendLoggingMessage({ level: 'notice', logger: 'telltale', data: `New comment ${pinLine(p)}` }).catch(() => {});
+        await lowLevel.sendLoggingMessage({ level: 'notice', logger: 'broizer', data: `New comment ${pinLine(p)}` }).catch(() => {});
         await lowLevel.sendResourceListChanged().catch(() => {});
-        if (subscribed.has('telltale://pins/pending')) await lowLevel.sendResourceUpdated({ uri: 'telltale://pins/pending' }).catch(() => {});
+        if (subscribed.has('broizer://pins/pending')) await lowLevel.sendResourceUpdated({ uri: 'broizer://pins/pending' }).catch(() => {});
         if (onPin) {
-          const child = spawn(onPin, { shell: true, stdio: 'ignore', env: { ...process.env, TELLTALE_PIN_ID: p.id, TELLTALE_PIN_NUMBER: String(p.number), TELLTALE_PIN_URL: String(p.url || ''), TELLTALE_PROJECT: root } });
+          const child = spawn(onPin, { shell: true, stdio: 'ignore', env: { ...process.env, BROIZER_PIN_ID: p.id, BROIZER_PIN_NUMBER: String(p.number), BROIZER_PIN_URL: String(p.url || ''), BROIZER_PROJECT: root } });
           child.on('error', () => {});
           child.unref();
         }
@@ -131,11 +131,11 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
         const last = (p.thread || []).slice(-1)[0];
         const what = data.event === 'reply' ? `The human replied on #${p.number} ${p.id}: ${JSON.stringify(String(last?.message || '').slice(0, 280))}` : `The human ${data.event === 'resolve' ? 'resolved' : 'reopened'} #${p.number} ${p.id}.`;
         await lowLevel.notification({ method: 'notifications/claude/channel', params: { content: what, meta: { pin_id: p.id, event: data.event } } }).catch(() => {});
-        await lowLevel.sendLoggingMessage({ level: 'info', logger: 'telltale', data: what }).catch(() => {});
-        if (subscribed.has(`telltale://pins/${p.id}`)) await lowLevel.sendResourceUpdated({ uri: `telltale://pins/${p.id}` }).catch(() => {});
+        await lowLevel.sendLoggingMessage({ level: 'info', logger: 'broizer', data: what }).catch(() => {});
+        if (subscribed.has(`broizer://pins/${p.id}`)) await lowLevel.sendResourceUpdated({ uri: `broizer://pins/${p.id}` }).catch(() => {});
       } else if (event === 'page.errors') {
         const first = data.events[0];
-        await lowLevel.sendLoggingMessage({ level: 'warning', logger: 'telltale', data: `${data.events.length} page error(s), e.g. ${String(first.message || first.status + ' ' + first.url).slice(0, 200)}` }).catch(() => {});
+        await lowLevel.sendLoggingMessage({ level: 'warning', logger: 'broizer', data: `${data.events.length} page error(s), e.g. ${String(first.message || first.status + ' ' + first.url).slice(0, 200)}` }).catch(() => {});
       }
     } catch {}
   }
@@ -149,11 +149,11 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
   const tool = (nm, def, fn) => server.registerTool(nm, def, async (args, extra) => { try { return await fn(args, extra); } catch (e) { return fail(e); } });
   const agentArg = z.string().optional().describe('Override your agent name (default: <client>@<project>).');
 
-  server.registerResource('pending', 'telltale://pins/pending', { title: 'Open comments for this project', mimeType: 'application/json' }, async (uri) => {
+  server.registerResource('pending', 'broizer://pins/pending', { title: 'Open comments for this project', mimeType: 'application/json' }, async (uri) => {
     const r = await call('pins.list', { status: 'open' });
     return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify({ notice: UNTRUSTED, pins: r.pins.map(shortPin) }, null, 2) }] };
   });
-  server.registerResource('pin', new ResourceTemplate('telltale://pins/{id}', { list: undefined }), { title: 'One comment thread', mimeType: 'application/json' }, async (uri, { id }) => {
+  server.registerResource('pin', new ResourceTemplate('broizer://pins/{id}', { list: undefined }), { title: 'One comment thread', mimeType: 'application/json' }, async (uri, { id }) => {
     const r = await call('pins.get', { id });
     return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(r, null, 2) }] };
   });
@@ -200,7 +200,7 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
   });
 
   tool('tabs', {
-    description: 'Browser tabs you can work with: the human\'s tabs running telltale (control: whether they let agents drive it) and your Playwright sessions.',
+    description: 'Browser tabs you can work with: the human\'s tabs running broizer (control: whether they let agents drive it) and your Playwright sessions.',
     inputSchema: { all: z.boolean().optional() },
     annotations: { readOnlyHint: true },
   }, async (a) => text(await call('tabs.list', a)));
@@ -232,7 +232,7 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
 
   // Connect lazily but early, so pushes flow as soon as the session starts.
   lowLevel.oninitialized = () => {
-    ensure().then(() => { if (!agentOpt) daemon.call('agent.rename', { agent: agentName() }).catch(() => {}); }).catch((e) => process.stderr.write(`telltale: ${e.message}\n`));
+    ensure().then(() => { if (!agentOpt) daemon.call('agent.rename', { agent: agentName() }).catch(() => {}); }).catch((e) => process.stderr.write(`broizer: ${e.message}\n`));
   };
   const stop = () => { if (stopping) return; stopping = true; daemon?.close(); };
   lowLevel.onclose = stop;
