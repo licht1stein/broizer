@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>telltale script-tag mode</title>
+  <!-- Script-tag mode: the app serves itself, telltale runs on 127.0.0.1:7777.
+       Add this one line in dev builds only. -->
+  <script src="http://127.0.0.1:7777/__telltale/telltale.js" data-telltale data-endpoint="http://127.0.0.1:7777/__telltale"></script>
+</head>
+<body>
+  <h1>Script-tag mode</h1>
+  <p>Open this file from any local dev server (e.g. <code>npm run demo</code>, then /script-tag.html) while <code>telltale</code> runs.</p>
+  <button onclick="console.warn('clicked the demo button')">Log a warning</button>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>telltale demo</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #18181b; }
+    .card { border: 1px solid #e4e4e7; border-radius: 12px; padding: 20px; margin: 16px 0; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #d4d4d8; background: #fafafa; cursor: pointer; }
+    .save { width: 64px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: #4f46e5; color: #fff; border: 0; }
+    code { background: #f4f4f5; padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>telltale demo</h1>
+  <p>This page has no telltale code in it. Run it behind <code>telltale --proxy</code> and the script is injected for you.
+     Then press <b>Pin</b> (bottom right) or <b>Alt+Shift+T</b>, click anything, and describe what should change.</p>
+
+  <div class="card">
+    <h2>Account settings</h2>
+    <label>Display name <input name="display_name" value="Ada"></label>
+    <p class="row">
+      <button class="save" data-testid="save">Save changes</button>
+      <button data-testid="cancel">Cancel</button>
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Make some noise</h2>
+    <p>These produce the logs an agent sees next to your pins.</p>
+    <div class="row">
+      <button id="log-error">console.error</button>
+      <button id="fetch-404">fetch → 404</button>
+      <button id="xhr-500">XHR → 500</button>
+      <button id="throw">uncaught error</button>
+      <button id="reject">unhandled rejection</button>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('log-error').onclick = () => console.error('Saving failed', { field: 'display_name', token: 'should-be-scrubbed' });
+    document.getElementById('fetch-404').onclick = () => fetch('/api/missing?access_token=abc123');
+    document.getElementById('xhr-500').onclick = () => { const x = new XMLHttpRequest(); x.open('POST', '/api/fail'); x.send('{}'); };
+    document.getElementById('throw').onclick = () => setTimeout(() => { throw new TypeError('Cannot read properties of undefined (reading "name")'); });
+    document.getElementById('reject').onclick = () => Promise.reject(new Error('profile request timed out'));
+  </script>
+</body>
+</html>
