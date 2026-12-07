@@ -1,0 +1,28 @@
+{
+  "name": "telltale",
+  "version": "0.1.0",
+  "description": "Point at what's wrong in the browser; any coding agent picks it up over MCP or from a folder. Pins, console, errors and failed requests from a dependency-free injected script.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "telltale": "collector/cli.js"
+  },
+  "files": [
+    "client/",
+    "collector/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node collector/cli.js",
+    "test": "node --test test/*.test.js",
+    "smoke": "node test/smoke/e2e.mjs",
+    "demo": "node examples/serve.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.6.7"
+  }
+}
