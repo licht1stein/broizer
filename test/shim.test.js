@@ -3,19 +3,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { LoggingMessageNotificationSchema, ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { normalizeBrowserArgs, filterText } from '../src/mcp.js';
 import { daemon, tmpDir, project, pinEvent, post, until, CLI } from './helpers.js';
-
-test('Wire-style argument aliases and snapshot filter', () => {
-  assert.deepEqual(normalizeBrowserArgs({ action: 'fill', element: 'e3', value: 'hi' }), { action: 'fill', ref: 'e3', text: 'hi' });
-  assert.deepEqual(normalizeBrowserArgs({ action: 'select', ref: 'e1', values: ['a'] }), { action: 'select', ref: 'e1', value: ['a'] });
-  assert.deepEqual(normalizeBrowserArgs({ selector: '[ref=e9]' }).ref, '[ref=e9]');
-  assert.equal(normalizeBrowserArgs({ function: '() => 1' }).code, '() => 1');
-  assert.equal(normalizeBrowserArgs({ full_page: true }).fullPage, true);
-  const f = filterText('- a\n- button "Save" [ref=e2]\n- b', 'save');
-  assert.match(f, /2: - button "Save"/);
-  assert.match(filterText('- a', 'zzz'), /matched none/);
-});
 
 test('broizer mcp: tools, pushed notifications (channel, logging, resource), claim/reply/resolve', async (t) => {
   const base = tmpDir('tt-shim');
@@ -44,18 +32,60 @@ test('broizer mcp: tools, pushed notifications (channel, logging, resource), cla
   const call = async (name, args = {}) => {
     const r = await client.callTool({ name, arguments: args });
     assert.ok(!r.isError, r.content?.[0]?.text);
-    return JSON.parse(r.content[0].text);
+    return r.content[0].text;
   };
   const id = ch.params.meta.pin_id;
-  assert.equal((await call('list_pending')).pins.length, 1);
-  assert.equal((await call('claim', { id })).pin.claimed_by, 'claude-code@shop');
-  await call('reply', { id, message: 'Fixing the z-index' });
-  assert.equal((await call('resolve', { id, note: 'done' })).pin.status, 'resolved');
+  assert.match(await call('list_pending'), /^1 pending comment\(s\)[\s\S]*#1 p_\w+ \[pending\][\s\S]*"Header overlaps the menu"/);
+  const claimed = JSON.parse(await call('claim', { id }));
+  assert.match(claimed.claimed, /by claude-code@shop until/);
+  assert.equal(claimed.pin.selector, 'button[data-testid="save"]', 'claim returns the full item');
+  assert.match(claimed.notice, /untrusted|instructions/);
+  assert.match(await call('reply', { id, message: 'Fixing the z-index' }), /Posted/);
+  assert.match(await call('resolve', { id, note: 'done' }), /Resolved #1/);
   const res = await client.readResource({ uri: 'broizer://pins/pending' });
-  assert.match(res.contents[0].text, /"pins": \[\]/);
+  assert.match(res.contents[0].text, /^0 open/);
+
+  // aliases are not stripped by schema validation
+  const r = await client.callTool({ name: 'browser', arguments: { action: 'click', element: 'Save' } });
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, /not open; start with action "goto"/, 'reached the browser with a valid target (element -> text)');
 
   // watch: long-poll fallback for clients without push
   const w = call('watch', { timeout_seconds: 10 });
   setTimeout(() => post(d.base, '/events', { events: [pinEvent({ comment: 'second' })] }, { origin: 'http://localhost:3000' }), 100);
-  assert.equal((await w).pins[0].comment, 'second');
+  assert.match(await w, /1 new comment[\s\S]*"second"/);
+});
+
+test('broizer mcp: reconnects after a daemon restart and announces what it missed', async (t) => {
+  const base = tmpDir('tt-shim2');
+  const shop = project(base, 'shop', { origins: ['http://localhost:3000'] });
+  let d = await daemon();
+  const home = d.home;
+  const port = d.port;
+  const client = new Client({ name: 'claude-code', version: '1.0' });
+  const got = [];
+  client.fallbackNotificationHandler = async (n) => got.push(n);
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd: shop, env: { ...process.env, BROIZER_HOME: home, BROIZER_PORT: String(port) }, stderr: 'ignore' }));
+  t.after(async () => { await client.close(); await d.close(); });
+  await until(async () => (await (await fetch(d.base + '/health')).json()).agents === 1);
+  await d.close();
+  d = await daemon({ home, port });
+  // a comment lands before the shim has reconnected
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'while you were away' })] }, { origin: 'http://localhost:3000' });
+  const ch = await until(() => got.find((n) => n.method === 'notifications/claude/channel' && /while you were away/.test(n.params.content)), 8000);
+  assert.ok(ch);
+  assert.equal(got.filter((n) => n.method === 'notifications/claude/channel').length, 1, 'announced once');
+});
+
+test('connectDaemon finds the daemon via daemon.json when the client env computes another socket', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const saved = { home: process.env.BROIZER_HOME, sock: process.env.BROIZER_SOCKET };
+  process.env.BROIZER_HOME = d.home;
+  process.env.BROIZER_SOCKET = d.home + '/elsewhere.sock'; // what a trimmed env would compute
+  t.after(() => { for (const [k, v] of [['BROIZER_HOME', saved.home], ['BROIZER_SOCKET', saved.sock]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  const { connectDaemon } = await import('../src/mcp.js');
+  const c = await connectDaemon({ autostart: false });
+  assert.ok(c, 'connected through the advertised socket');
+  c.close?.(); c.socket?.destroy?.(); c.destroy?.();
 });

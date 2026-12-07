@@ -78,7 +78,8 @@ test('status and bookmarklet', async (t) => {
   assert.match(s.out + s.err, /running/);
   const b = await run(['bookmarklet'], { env });
   assert.match(b.out, /^javascript:/);
-  assert.match(b.out, /\/t\.js\?k=[\w-]{16,}/);
+  assert.match(b.out, /\/t\.js";[^]*'data-key',"[\w-]{16,}"/);
+  assert.doesNotMatch(b.out, /[?&]k=/, 'the key is not in the script URL');
 });
 
 test('Claude Code plugin files are valid and match what init writes', () => {

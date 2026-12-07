@@ -1,0 +1,1179 @@
+- generic [active] [ref=f1e1]:
+  - link "Jump to content" [ref=f1e2] [cursor=pointer]:
+    - /url: "#bodyContent"
+  - banner [ref=f1e4]:
+    - generic [ref=f1e5]:
+      - navigation "Site" [ref=f1e6]:
+        - generic "Main menu" [ref=f1e7]:
+          - button "Main menu" [ref=f1e8] [cursor=pointer]
+          - generic [ref=f1e11]: Main menu
+      - link [ref=f1e12] [cursor=pointer]:
+        - /url: /wiki/Main_Page
+        - generic [ref=f1e13]:
+          - img "Wikipedia" [ref=f1e14]
+          - img "The Free Encyclopedia" [ref=f1e15]
+    - generic [ref=f1e16]:
+      - search [ref=f1e17]:
+        - generic [ref=f1e20]:
+          - searchbox "Search Wikipedia" [ref=f1e23]
+          - button "Search" [ref=f1e25]
+      - navigation "Personal tools" [ref=f1e26]:
+        - list [ref=f1e30]:
+          - listitem [ref=f1e31]:
+            - link "Donate" [ref=f1e32] [cursor=pointer]:
+              - /url: https://donate.wikimedia.org/?wmf_source=donate&wmf_medium=sidebar&wmf_campaign=en.wikipedia.org&uselang=en
+          - listitem [ref=f1e33]:
+            - link "Create account" [ref=f1e34] [cursor=pointer]:
+              - /url: /w/index.php?title=Special:CreateAccount&returnto=Main+Page
+          - listitem [ref=f1e35]:
+            - link "Log in" [ref=f1e36] [cursor=pointer]:
+              - /url: /w/index.php?title=Special:UserLogin&returnto=Main+Page
+  - generic [ref=f1e38]:
+    - main [ref=f1e42]:
+      - generic [ref=f1e44]:
+        - navigation "Namespaces" [ref=f1e46]:
+          - list [ref=f1e49]:
+            - listitem [ref=f1e50]:
+              - link "Main Page" [ref=f1e51] [cursor=pointer]:
+                - /url: /wiki/Main_Page
+            - listitem [ref=f1e53]:
+              - link "Talk" [ref=f1e54] [cursor=pointer]:
+                - /url: /wiki/Talk:Main_Page
+        - generic [ref=f1e56]:
+          - navigation "Views" [ref=f1e57]:
+            - list [ref=f1e60]:
+              - listitem [ref=f1e61]:
+                - link "Read" [ref=f1e62] [cursor=pointer]:
+                  - /url: /wiki/Main_Page
+              - listitem [ref=f1e64]:
+                - link "View source" [ref=f1e65] [cursor=pointer]:
+                  - /url: /w/index.php?title=Main_Page&action=edit
+              - listitem [ref=f1e67]:
+                - link "View history" [ref=f1e68] [cursor=pointer]:
+                  - /url: /w/index.php?title=Main_Page&action=history
+              - listitem [ref=f1e70]:
+                - link "Save" [ref=f1e71] [cursor=pointer]:
+                  - /url: "#"
+          - navigation "Page tools" [ref=f1e74]:
+            - generic [ref=f1e75]:
+              - button "Tools" [ref=f1e76] [cursor=pointer]
+              - generic [ref=f1e79]: Tools
+      - navigation "Appearance" [ref=f1e82]:
+        - generic [ref=f1e84]:
+          - generic [ref=f1e85]:
+            - generic [ref=f1e86]: Appearance
+            - button "Hide Appearance" [ref=f1e87] [cursor=pointer]: hide
+          - generic [ref=f1e88]:
+            - generic [ref=f1e89]: Text
+            - list [ref=f1e91]:
+              - listitem [ref=f1e92]:
+                - generic [ref=f1e94]:
+                  - generic [ref=f1e95]:
+                    - radio "Small" [ref=f1e96]
+                    - generic [ref=f1e98]: Small
+                  - generic [ref=f1e100]:
+                    - radio "Standard" [checked] [ref=f1e101]
+                    - generic [ref=f1e103]: Standard
+                  - generic [ref=f1e105]:
+                    - radio "Large" [ref=f1e106]
+                    - generic [ref=f1e108]: Large
+          - generic [ref=f1e110]:
+            - generic [ref=f1e111]: Width
+            - list [ref=f1e113]:
+              - listitem [ref=f1e114]:
+                - generic [ref=f1e116]:
+                  - generic [ref=f1e117]:
+                    - radio "Standard" [checked] [ref=f1e118]
+                    - generic [ref=f1e120]: Standard
+                  - generic [ref=f1e122]:
+                    - radio "Wide" [ref=f1e123]
+                    - generic [ref=f1e125]: Wide
+          - generic [ref=f1e127]:
+            - generic [ref=f1e128]: Color
+            - list [ref=f1e130]:
+              - listitem [ref=f1e131]:
+                - generic [ref=f1e133]:
+                  - generic [ref=f1e134]:
+                    - radio "Automatic" [ref=f1e135]
+                    - generic [ref=f1e137]: Automatic
+                  - generic [ref=f1e139]:
+                    - radio "Light" [checked] [ref=f1e140]
+                    - generic [ref=f1e142]: Light
+                  - generic [ref=f1e144]:
+                    - radio "Dark" [ref=f1e145]
+                    - generic [ref=f1e147]: Dark
+      - generic "Main Page" [ref=f1e149]:
+        - generic [ref=f1e152]:
+          - generic [ref=f1e154]:
+            - generic [ref=f1e155]:
+              - heading [level=1] [ref=f1e156]:
+                - text: Welcome to
+                - link "Wikipedia" [ref=f1e157] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia
+              - text: ","
+            - generic [ref=f1e158]:
+              - text: the
+              - link "free" [ref=f1e159] [cursor=pointer]:
+                - /url: https://en.wikipedia.org/wiki/Free_content
+              - text: encyclopedia that
+              - link "anyone can edit" [ref=f1e160] [cursor=pointer]:
+                - /url: https://en.wikipedia.org/wiki/Help:Introduction_to_Wikipedia
+              - text: .
+            - list [ref=f1e162]:
+              - listitem [ref=f1e163]:
+                - link "249,509" [ref=f1e164] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Special:Statistics
+                - text: active editors ·
+              - listitem [ref=f1e165]:
+                - link "7,274,732" [ref=f1e166] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Special:Statistics
+                - text: articles in
+                - link "English" [ref=f1e167] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/English_language
+          - generic [ref=f1e168]:
+            - generic [ref=f1e169]:
+              - heading "From today's featured article" [level=2] [ref=f1e170]
+              - generic [ref=f1e171]:
+                - generic [ref=f1e173]:
+                  - link [ref=f1e175] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Map_of_Africa_(physical,_political,_population)_with_legend.jpg
+                    - img "A map of Africa" [ref=f1e176]
+                  - generic [ref=f1e177]: A map of Africa
+                - paragraph [ref=f1e178]:
+                  - text: A
+                  - link "map" [ref=f1e180] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Map
+                  - text: is a representation of geographic reality. Maps are used for a wide range of purposes, including
+                  - link "navigation" [ref=f1e181] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Navigation
+                  - text: ", scientific research,"
+                  - link "governance" [ref=f1e182] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Governance
+                  - text: ", and warfare. Maps were important tools in the"
+                  - link "Age of Discovery" [ref=f1e183] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Age_of_Discovery
+                  - text: ", when mariners used them to explore new lands. In the late 17th century,"
+                  - link "thematic maps" [ref=f1e184] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Thematic_map
+                  - text: were developed to portray data such as rainfall or
+                  - link "population density" [ref=f1e185] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Population_density
+                  - text: .
+                  - link "Computer cartography" [ref=f1e186] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Computer_cartography
+                  - text: enabled the storage of vast amounts of geographic data that could be dynamically displayed and analyzed. Unlike paper maps, interactive maps let users zoom, pan, and choose which data to view.
+                  - link "Designing a map" [ref=f1e187] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Cartographic_design
+                  - text: involves selecting and arranging graphical elements to create a map that is useful and uncluttered. The amount of detail is related to
+                  - link "map scale" [ref=f1e188] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Scale_(map)
+                  - text: ", a number that indicates how distances on the map relate to real-world distances. The choice of a"
+                  - link "map projection" [ref=f1e189] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Map_projection
+                  - text: is fundamental, as every projection introduces characteristic distortions.
+                  - generic [ref=f1e190]:
+                    - text: (
+                    - link "Full article..." [ref=f1e192] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Map
+                    - text: )
+                - generic [ref=f1e193]:
+                  - text: "Recently featured:"
+                  - list [ref=f1e195]:
+                    - listitem [ref=f1e196]:
+                      - link "Ico" [ref=f1e198] [cursor=pointer]:
+                        - /url: https://en.wikipedia.org/wiki/Ico
+                      - text: ·
+                    - listitem [ref=f1e199]:
+                      - link "Sachertorte" [ref=f1e200] [cursor=pointer]:
+                        - /url: https://en.wikipedia.org/wiki/Sachertorte
+                      - text: ·
+                    - listitem [ref=f1e201]:
+                      - link "Crocodylia" [ref=f1e202] [cursor=pointer]:
+                        - /url: https://en.wikipedia.org/wiki/Crocodylia
+                - list [ref=f1e204]:
+                  - listitem [ref=f1e205]:
+                    - link "Archive" [ref=f1e207] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:Today's_featured_article/December_2026
+                    - text: ·
+                  - listitem [ref=f1e208]:
+                    - link "By email" [ref=f1e210] [cursor=pointer]:
+                      - /url: https://lists.wikimedia.org/postorius/lists/daily-article-l.lists.wikimedia.org/
+                    - text: ·
+                  - listitem [ref=f1e211]:
+                    - link "More featured articles" [ref=f1e213] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:Featured_articles_(linked_from_TFAfooter)
+                    - text: ·
+                  - listitem [ref=f1e214]:
+                    - link "About" [ref=f1e216] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:About_Today's_featured_article
+              - heading "Did you know ..." [level=2] [ref=f1e217]
+              - generic [ref=f1e218]:
+                - generic [ref=f1e220]:
+                  - link [ref=f1e222] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:EN100-01,_Pruszków_WKD,_2016-05-30_(cropped).jpg
+                    - img "The front of a class EN100 near Pruszków WKD" [ref=f1e223]
+                  - generic [ref=f1e224]:
+                    - text: The front of a
+                    - link "class EN100" [ref=f1e225] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/PKP_class_EN100
+                    - text: near
+                    - link "Pruszków WKD" [ref=f1e226] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Pruszków_WKD_railway_station
+                - list [ref=f1e227]:
+                  - listitem [ref=f1e228]:
+                    - text: ... that the
+                    - link "Warsaw Commuter Railway" [ref=f1e229] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Warsaw_Commuter_Railway
+                    - text: "'s"
+                    - link "class EN100" [ref=f1e231] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/PKP_class_EN100
+                    - text: (pictured) was nicknamed "
+                    - link "Darth Vader" [ref=f1e232] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Darth_Vader
+                    - text: "\" and \""
+                    - link "Predator" [ref=f1e233] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Predator_(fictional_species)
+                    - text: "\" due to its front end design?"
+                  - listitem [ref=f1e234]:
+                    - text: ... that Samsara Yett's parents thought she was too young to watch
+                    - link "a television miniseries" [ref=f1e236] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/The_Woman_in_the_House_Across_the_Street_from_the_Girl_in_the_Window
+                    - text: in which she played a serial killer?
+                  - listitem [ref=f1e237]:
+                    - text: ... that unlike most well-known orchids,
+                    - link "one species of orchid" [ref=f1e239] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Eulophia_graminea
+                    - text: has managed to become an
+                    - link "invasive species" [ref=f1e240] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Invasive_species
+                    - text: in a wide range of places across the world?
+                  - listitem [ref=f1e241]:
+                    - text: ... that "Password", the lead single of
+                    - link "Hatchi" [ref=f1e242] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/TripleS
+                    - text: "'s debut EP"
+                    - link "SecretHimitsuBimil" [ref=f1e245] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/SecretHimitsuBimil
+                    - text: ", uses terms like \"log in\" and \""
+                    - link "Face ID" [ref=f1e246] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Face_ID
+                    - text: "\" to convey a desire to know someone more intimately?"
+                  - listitem [ref=f1e247]:
+                    - text: ... that over 100 million people throughout the world listened to radio coverage of the rescue of two men during the 1936
+                    - link "Moose River Gold Mines disaster" [ref=f1e249] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Moose_River_Gold_Mines_disaster
+                    - text: "?"
+                  - listitem [ref=f1e250]:
+                    - text: ... that the
+                    - link "2012 Crittenden–Piner tornado" [ref=f1e252] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/2012_Crittenden–Piner_tornado
+                    - text: would be the last EF4 tornado in Kentucky in over nine years?
+                  - listitem [ref=f1e253]:
+                    - text: ... that winners of the
+                    - link "British Animation Awards" [ref=f1e255] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/British_Animation_Awards
+                    - text: have traditionally received original sheep-themed artworks rather than conventional trophies?
+                  - listitem [ref=f1e256]:
+                    - text: ... that
+                    - link "Harold Eric Gough" [ref=f1e258] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Harold_Eric_Gough
+                    - text: investigated bad-luck stories associated with a song called "Good-Bye"?
+                  - listitem [ref=f1e259]:
+                    - text: ... that a stained glass window in
+                    - link "All Saints' Chapel" [ref=f1e261] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/All_Saints'_Chapel_(Sewanee)
+                    - text: features a Volkswagen Beetle?
+                - list [ref=f1e263]:
+                  - listitem [ref=f1e264]:
+                    - link "Archive" [ref=f1e266] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:Did_you_know_archive
+                    - text: ·
+                  - listitem [ref=f1e267]:
+                    - link "Start a new article" [ref=f1e269] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Help:Your_first_article
+                    - text: ·
+                  - listitem [ref=f1e270]:
+                    - link "Nominate an article" [ref=f1e272] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Template_talk:Did_you_know
+            - generic [ref=f1e273]:
+              - heading "Help us improve this article!" [level=2] [ref=f1e274]
+              - generic [ref=f1e275]:
+                - generic [ref=f1e277]:
+                  - link [ref=f1e279] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:International_Olympic_Committee_Headquarters_(2).jpg
+                    - img "Headquarters of the International Olympic Committee in Lausanne, Switzerland" [ref=f1e280]
+                  - generic [ref=f1e281]:
+                    - text: Headquarters of the
+                    - link "International Olympic Committee" [ref=f1e282] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/International_Olympic_Committee
+                    - text: in
+                    - link "Lausanne" [ref=f1e283] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Lausanne
+                    - text: ", Switzerland"
+                - generic [ref=f1e284]:
+                  - text: This week's article for improvement is
+                  - strong [ref=f1e285]:
+                    - link "sports governing body" [ref=f1e286] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Sports_governing_body
+                  - text: ", a type of organisation that regulates specific sports. Some may cover a range of sports at an international level, while others may only cover a single sport at a national level."
+                - paragraph [ref=f1e287]: "You can improve this article by:"
+                - list [ref=f1e289]:
+                  - listitem [ref=f1e290]:
+                    - text: Adding information to the "
+                    - link "History" [ref=f1e291] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Sports_governing_body#History
+                    - text: "\" and \""
+                    - link "Functions" [ref=f1e292] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Sports_governing_body#Functions
+                    - text: "\" sections"
+                  - listitem [ref=f1e293]:
+                    - text: Consulting sources listed on the
+                    - link "article's talk page" [ref=f1e294] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Talk:Sports_governing_body
+                - paragraph [ref=f1e295]:
+                  - text: You can
+                  - link "be bold" [ref=f1e296] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Wikipedia:Be_bold
+                  - text: and
+                  - link "start editing the article" [ref=f1e298] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Special:EditPage/sports_governing_body
+                  - text: . Have questions or suggestions? Visit
+                  - link "the article's talk page" [ref=f1e299] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Talk:Sports_governing_body
+                  - text: ", or post at the"
+                  - link "Teahouse" [ref=f1e300] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Wikipedia:Teahouse
+                  - text: for general discussion.
+                - list [ref=f1e302]:
+                  - listitem [ref=f1e303]:
+                    - link "For new editors" [ref=f1e305] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Help:Introduction
+                    - text: ·
+                  - listitem [ref=f1e306]:
+                    - link "Archive" [ref=f1e308] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:Articles_for_improvement/Archives/Schedule
+                    - text: ·
+                  - listitem [ref=f1e309]:
+                    - link "About" [ref=f1e311] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:Articles_for_improvement
+              - heading "In the news" [level=2] [ref=f1e312]
+              - generic [ref=f1e313]:
+                - figure [ref=f1e314]:
+                  - generic [ref=f1e315]:
+                    - link [ref=f1e317] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/File:Warren_Buffett_at_the_2015_SelectUSA_Investment_Summit_(cropped).jpg
+                      - img "Warren Buffett in 2015" [ref=f1e318]
+                    - generic [ref=f1e319]: Warren Buffett in 2015
+                - list [ref=f1e320]:
+                  - listitem [ref=f1e321]:
+                    - link "Riots" [ref=f1e323] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/2026_Papua_riots
+                    - text: in
+                    - link "Western New Guinea" [ref=f1e324] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Western_New_Guinea
+                    - text: erupt following the killing of a
+                    - link "pro-independence" [ref=f1e325] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Papua_conflict
+                    - text: protester by a mob in
+                    - link "Kendari" [ref=f1e326] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Kendari
+                    - text: ", leaving 62 people dead."
+                  - listitem [ref=f1e327]:
+                    - text: The
+                    - link "parliament of Papua New Guinea" [ref=f1e328] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/National_Parliament_of_Papua_New_Guinea
+                    - text: rejects the
+                    - link "2019 independence referendum" [ref=f1e330] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/2019_Bougainvillean_independence_referendum
+                    - text: of
+                    - link "Bougainville" [ref=f1e331] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Autonomous_Region_of_Bougainville
+                    - text: .
+                  - listitem [ref=f1e332]:
+                    - text: American investor and philanthropist
+                    - link "Warren Buffett" [ref=f1e334] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Warren_Buffett
+                    - text: (pictured) dies at the age of 96.
+                  - listitem [ref=f1e335]:
+                    - text: British actor
+                    - link "Michael Caine" [ref=f1e337] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Michael_Caine
+                    - text: dies at the age of 93.
+                - generic [ref=f1e338]:
+                  - generic [ref=f1e339]:
+                    - text: "Ongoing:"
+                    - list [ref=f1e341]:
+                      - listitem [ref=f1e342]:
+                        - link "Iran war" [ref=f1e343] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/2026_Iran_war
+                        - text: ·
+                      - listitem [ref=f1e344]:
+                        - link "Russo-Ukrainian war" [ref=f1e345] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/Russo-Ukrainian_war_(2022–present)
+                        - list [ref=f1e346]:
+                          - listitem [ref=f1e347]:
+                            - text: (
+                            - link "timeline" [ref=f1e348] [cursor=pointer]:
+                              - /url: https://en.wikipedia.org/wiki/Timeline_of_the_Russo-Ukrainian_war_(1_September_2026_–_present)
+                            - text: )
+                        - text: ·
+                      - listitem [ref=f1e349]:
+                        - link "Yemen offensives" [ref=f1e350] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/2026_Yemen_offensives
+                  - generic [ref=f1e351]:
+                    - link "Recent deaths" [ref=f1e353] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Deaths_in_2026
+                    - text: ":"
+                    - list [ref=f1e355]:
+                      - listitem [ref=f1e356]:
+                        - link "Paul McGuinness" [ref=f1e357] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/Paul_McGuinness
+                        - text: ·
+                      - listitem [ref=f1e358]:
+                        - link "Jose Chameleone" [ref=f1e359] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/Jose_Chameleone
+                        - text: ·
+                      - listitem [ref=f1e360]:
+                        - link "Ralf Weikert" [ref=f1e361] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/Ralf_Weikert
+                        - text: ·
+                      - listitem [ref=f1e362]:
+                        - link "Nidal Hasan" [ref=f1e363] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/Nidal_Hasan
+                        - text: ·
+                      - listitem [ref=f1e364]:
+                        - link "Rob Kerin" [ref=f1e365] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/Rob_Kerin
+                        - text: ·
+                      - listitem [ref=f1e366]:
+                        - link "Colin McDowell" [ref=f1e367] [cursor=pointer]:
+                          - /url: https://en.wikipedia.org/wiki/Colin_McDowell
+                - list [ref=f1e369]:
+                  - listitem [ref=f1e370]:
+                    - link "More current events" [ref=f1e372] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Portal:Current_events
+                    - text: ·
+                  - listitem [ref=f1e373]:
+                    - link "Nominate an article" [ref=f1e375] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:In_the_news/Candidates
+              - heading "On this day" [level=2] [ref=f1e376]
+              - generic [ref=f1e377]:
+                - paragraph [ref=f1e378]:
+                  - link "December 7" [ref=f1e380] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/December_7
+                  - text: ":"
+                  - link "Feast day" [ref=f1e381] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Calendar_of_saints
+                  - text: of
+                  - link "Saint Ambrose" [ref=f1e383] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Ambrose
+                  - text: (Christianity);
+                  - link "National Pearl Harbor Remembrance Day" [ref=f1e385] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/National_Pearl_Harbor_Remembrance_Day
+                  - text: in the United States (
+                  - link "1941" [ref=f1e386] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/1941
+                  - text: )
+                - generic [ref=f1e389]:
+                  - link [ref=f1e391] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Cicero_-_Musei_Capitolini.JPG
+                    - img "Bust of Cicero" [ref=f1e392]
+                  - generic [ref=f1e393]: Bust of Cicero
+                - list [ref=f1e394]:
+                  - listitem [ref=f1e395]:
+                    - link "43 BC" [ref=f1e396] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/43_BC
+                    - text: –
+                    - link "Cicero" [ref=f1e398] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Cicero
+                    - text: (bust pictured), widely considered one of
+                    - link "ancient Rome" [ref=f1e399] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Ancient_Rome
+                    - text: "'s greatest"
+                    - link "orators" [ref=f1e400] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Rhetoric
+                    - text: and prose stylists, was killed after having been
+                    - link "proscribed" [ref=f1e401] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Proscription
+                    - text: as an
+                    - link "enemy of the state" [ref=f1e402] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Enemy_of_the_state
+                    - text: .
+                  - listitem [ref=f1e403]:
+                    - link "1943" [ref=f1e404] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/1943
+                    - text: – Article 5 of the
+                    - link "Constitution of Lebanon" [ref=f1e405] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Constitution_of_Lebanon
+                    - text: was adopted, establishing the design of the
+                    - link "flag of Lebanon" [ref=f1e407] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Flag_of_Lebanon
+                    - text: .
+                  - listitem [ref=f1e408]:
+                    - link "1988" [ref=f1e409] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/1988
+                    - text: –
+                    - link "A magnitude-6.8 earthquake" [ref=f1e411] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/1988_Armenian_earthquake
+                    - text: struck the
+                    - link "Spitak" [ref=f1e412] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Spitak
+                    - text: region of Armenia, killing at least 25,000 people.
+                  - listitem [ref=f1e413]:
+                    - link "2011" [ref=f1e414] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/2011
+                    - text: –
+                    - link "Iraq War" [ref=f1e415] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Iraq_War
+                    - text: ": The last American base in the"
+                    - link "Al Anbar Governorate" [ref=f1e416] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Al_Anbar_Governorate
+                    - text: was transferred to the Iraqi government, ending the
+                    - link "Anbar campaign" [ref=f1e418] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Anbar_campaign_(2003–2011)
+                    - text: against
+                    - link "insurgents" [ref=f1e419] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Iraqi_insurgency_(2003–2011)
+                    - text: .
+                - list [ref=f1e421]:
+                  - listitem [ref=f1e422]:
+                    - link "Richard Bellingham" [ref=f1e424] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Richard_Bellingham
+                    - text: (d. 1672) ·
+                  - listitem [ref=f1e425]:
+                    - link "Martha Layne Collins" [ref=f1e427] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Martha_Layne_Collins
+                    - text: (b. 1936) ·
+                  - listitem [ref=f1e428]:
+                    - link "Iveta Radičová" [ref=f1e430] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Iveta_Radičová
+                    - text: (b. 1956) ·
+                  - listitem [ref=f1e431]:
+                    - link "Chris Wood" [ref=f1e433] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Chris_Wood_(footballer,_born_1991)
+                    - text: (b. 1991)
+                - generic [ref=f1e434]:
+                  - text: "More anniversaries:"
+                  - list [ref=f1e436]:
+                    - listitem [ref=f1e437]:
+                      - link "December 6" [ref=f1e438] [cursor=pointer]:
+                        - /url: https://en.wikipedia.org/wiki/December_6
+                      - text: ·
+                    - listitem [ref=f1e439]:
+                      - link "December 7" [ref=f1e441] [cursor=pointer]:
+                        - /url: https://en.wikipedia.org/wiki/December_7
+                      - text: ·
+                    - listitem [ref=f1e442]:
+                      - link "December 8" [ref=f1e443] [cursor=pointer]:
+                        - /url: https://en.wikipedia.org/wiki/December_8
+                - list [ref=f1e445]:
+                  - listitem [ref=f1e446]:
+                    - link "Archive" [ref=f1e448] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:Selected_anniversaries/December
+                    - text: ·
+                  - listitem [ref=f1e449]:
+                    - link "By email" [ref=f1e451] [cursor=pointer]:
+                      - /url: https://lists.wikimedia.org/postorius/lists/daily-article-l.lists.wikimedia.org/
+                    - text: ·
+                  - listitem [ref=f1e452]:
+                    - link "List of days of the year" [ref=f1e454] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/List_of_days_of_the_year
+                    - text: ·
+                  - listitem [ref=f1e455]:
+                    - link "About" [ref=f1e457] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Wikipedia:Selected_anniversaries
+          - generic [ref=f1e458]:
+            - heading "From today's featured list" [level=2] [ref=f1e459]
+            - generic [ref=f1e460]:
+              - generic [ref=f1e462]:
+                - link [ref=f1e464] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/File:Washington_1772.jpg
+                  - img "George Washington as Colonel in the Virginia Regiment" [ref=f1e465]
+                - generic [ref=f1e466]: George Washington as Colonel in the Virginia Regiment
+              - paragraph [ref=f1e467]:
+                - link "George Washington was painted many times between the 18th century and 19th century" [ref=f1e469] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/List_of_paintings_of_George_Washington
+                - text: ", and is still regularly painted in modern times. Paintings of"
+                - link "George Washington" [ref=f1e470] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/George_Washington
+                - text: ", a"
+                - link "Founding Father" [ref=f1e471] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Founding_Fathers_of_the_United_States
+                - text: and the first
+                - link "president of the United States" [ref=f1e472] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/President_of_the_United_States
+                - text: ", have become crucial to his public image and legacy."
+                - link "Gilbert Stuart" [ref=f1e473] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Gilbert_Stuart
+                - text: became famous for his paintings of Washington, such as the
+                - link "Athenaeum Portrait" [ref=f1e475] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Athenaeum_Portrait
+                - text: and the
+                - link "Lansdowne Portrait" [ref=f1e477] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Lansdowne_Portrait
+                - text: .
+                - link "John Trumbull" [ref=f1e478] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/John_Trumbull
+                - text: popularized painting Washington as general of the
+                - link "Continental Army" [ref=f1e479] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Continental_Army
+                - text: during the
+                - link "American Revolutionary War" [ref=f1e480] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/American_Revolutionary_War
+                - text: .
+                - link "Charles Willson Peale" [ref=f1e481] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Charles_Willson_Peale
+                - text: painted the first known portrait of Washington,
+                - link "George Washington as Colonel in the Virginia Regiment" [ref=f1e483] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/George_Washington_as_Colonel_in_the_Virginia_Regiment
+                - text: (pictured). During
+                - link "Donald Trump's second presidency" [ref=f1e484] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Second_presidency_of_Donald_Trump
+                - text: ","
+                - link "Arnold Friberg" [ref=f1e485] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Arnold_Friberg
+                - text: "'s Prayer at Valley Forge became a topic of debate as to whether the United States was born a Christian nation. ("
+                - link "Full list..." [ref=f1e487] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/List_of_paintings_of_George_Washington
+                - text: )
+              - generic [ref=f1e488]:
+                - text: "Recently featured:"
+                - list [ref=f1e490]:
+                  - listitem [ref=f1e491]:
+                    - link "Presidents of Centre College" [ref=f1e492] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/List_of_presidents_of_Centre_College
+                    - text: ·
+                  - listitem [ref=f1e493]:
+                    - link "Grammy Award for Best Latin Jazz Album" [ref=f1e494] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Grammy_Award_for_Best_Latin_Jazz_Album
+                    - text: ·
+                  - listitem [ref=f1e495]:
+                    - link "20th-Century Architecture of Frank Lloyd Wright" [ref=f1e496] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/20th-Century_Architecture_of_Frank_Lloyd_Wright
+              - list [ref=f1e498]:
+                - listitem [ref=f1e499]:
+                  - link "Archive" [ref=f1e501] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Wikipedia:Today's_featured_list/December_2026
+                  - text: ·
+                - listitem [ref=f1e502]:
+                  - link "More featured lists" [ref=f1e504] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Wikipedia:Featured_lists
+          - generic [ref=f1e505]:
+            - heading "Today's featured picture" [level=2] [ref=f1e506]
+            - generic [ref=f1e507]:
+              - link [ref=f1e509] [cursor=pointer]:
+                - /url: https://en.wikipedia.org/wiki/File:Polynesian_flying_fox_(Pteropus_tonganus)_in_flight_Taveuni.jpg
+                - img "Pacific flying fox" [ref=f1e510]
+              - paragraph [ref=f1e511]:
+                - text: The
+                - link "Pacific flying fox" [ref=f1e513] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Pacific_flying_fox
+                - text: (Pteropus tonganus) is a species of bat in the family
+                - link "Pteropodidae" [ref=f1e514] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Pteropodidae
+                - text: . It is found in the Pacific islands, with a range extending from Papua New Guinea eastwards to the Cook Islands, inhabiting tropical forests,
+                - link "mangroves" [ref=f1e515] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Mangrove
+                - text: and plantations, roosting in colonies high in the canopy. It has a dark back and a mantle varying in colour from cream to orange or tawny. The species feeds on fruit, pollen and nectar, and is a
+                - link "pollinator" [ref=f1e516] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Pollinator
+                - text: for
+                - link "Ceiba pentandra" [ref=f1e518] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Ceiba_pentandra
+                - text: . Although threatened by hunting and habitat loss, it is classified as a
+                - link "least-concern species" [ref=f1e519] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Least-concern_species
+                - text: by the
+                - link "International Union for Conservation of Nature" [ref=f1e520] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/International_Union_for_Conservation_of_Nature
+                - text: . This Pacific flying fox was photographed in flight on the island of
+                - link "Taveuni" [ref=f1e521] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Taveuni
+                - text: in Fiji.
+              - paragraph [ref=f1e522]:
+                - generic [ref=f1e523]:
+                  - text: "Photograph credit:"
+                  - link "Charles J. Sharp" [ref=f1e524] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/User:Charlesjsharp
+              - generic [ref=f1e525]:
+                - text: "Recently featured:"
+                - list [ref=f1e527]:
+                  - listitem [ref=f1e528]:
+                    - link "HMS Dreadnought" [ref=f1e529] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Template:POTD/2026-12-06
+                    - text: ·
+                  - listitem [ref=f1e530]:
+                    - link "Golden-mantled ground squirrel" [ref=f1e531] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Template:POTD/2026-12-05
+                    - text: ·
+                  - listitem [ref=f1e532]:
+                    - link "Blue Mosque" [ref=f1e533] [cursor=pointer]:
+                      - /url: https://en.wikipedia.org/wiki/Template:POTD/2026-12-04
+              - list [ref=f1e535]:
+                - listitem [ref=f1e536]:
+                  - link "Archive" [ref=f1e538] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Wikipedia:Picture_of_the_day/Archive
+                  - text: ·
+                - listitem [ref=f1e539]:
+                  - link "More featured pictures" [ref=f1e541] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/Wikipedia:Featured_pictures
+          - generic [ref=f1e542]:
+            - heading "Other areas of Wikipedia" [level=2] [ref=f1e543]
+            - list [ref=f1e545]:
+              - listitem [ref=f1e546]:
+                - link "Community portal" [ref=f1e548] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia:Community_portal
+                - text: – The central hub for editors, with resources, links, tasks, and announcements.
+              - listitem [ref=f1e549]:
+                - link "Village pump" [ref=f1e551] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia:Village_pump
+                - text: – Forum for discussions about Wikipedia itself, including policies and technical issues.
+              - listitem [ref=f1e552]:
+                - link "Site news" [ref=f1e554] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia:News
+                - text: – Sources of news about Wikipedia and the broader Wikimedia movement.
+              - listitem [ref=f1e555]:
+                - link "Teahouse" [ref=f1e557] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia:Teahouse
+                - text: – Ask basic questions about using or editing Wikipedia.
+              - listitem [ref=f1e558]:
+                - link "Help desk" [ref=f1e560] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia:Help_desk
+                - text: – Ask questions about using or editing Wikipedia.
+              - listitem [ref=f1e561]:
+                - link "Reference desk" [ref=f1e563] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia:Reference_desk
+                - text: – Ask research questions about encyclopedic topics.
+              - listitem [ref=f1e564]:
+                - link "Content portals" [ref=f1e566] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikipedia:Contents/Portals
+                - text: – A unique way to navigate the encyclopedia.
+            - heading "Wikipedia's sister projects" [level=2] [ref=f1e567]
+            - generic [ref=f1e568]:
+              - paragraph [ref=f1e569]:
+                - text: Wikipedia is written by volunteer editors and hosted by the
+                - link "Wikimedia Foundation" [ref=f1e570] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/Wikimedia_Foundation
+                - text: ", a non-profit organization that also hosts a range of other volunteer"
+                - link "projects" [ref=f1e571] [cursor=pointer]:
+                  - /url: https://wikimediafoundation.org/what-we-do/wikimedia-projects/
+                - text: ":"
+              - list [ref=f1e573]:
+                - listitem [ref=f1e574]:
+                  - link [ref=f1e577] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Commons-logo.svg
+                    - img "Wikimedia Commons logo" [ref=f1e578]
+                  - generic [ref=f1e579]:
+                    - link "Commons" [ref=f1e581] [cursor=pointer]:
+                      - /url: https://commons.wikimedia.org/wiki/
+                    - text: Free media repository
+                - listitem [ref=f1e582]:
+                  - link [ref=f1e585] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:MediaWiki-2020-icon.svg
+                    - img "MediaWiki logo" [ref=f1e586]
+                  - generic [ref=f1e587]:
+                    - link "MediaWiki" [ref=f1e589] [cursor=pointer]:
+                      - /url: https://www.mediawiki.org/wiki/
+                    - text: Wiki software development
+                - listitem [ref=f1e590]:
+                  - generic [ref=f1e594]:
+                    - link "Meta-Wiki" [ref=f1e596] [cursor=pointer]:
+                      - /url: https://meta.wikimedia.org/wiki/
+                    - text: Wikimedia project coordination
+                - listitem [ref=f1e597]:
+                  - link [ref=f1e600] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Wikibooks-logo.svg
+                    - img "Wikibooks logo" [ref=f1e601]
+                  - generic [ref=f1e602]:
+                    - link "Wikibooks" [ref=f1e604] [cursor=pointer]:
+                      - /url: https://en.wikibooks.org/wiki/
+                    - text: Free textbooks and manuals
+                - listitem [ref=f1e605]:
+                  - generic [ref=f1e609]:
+                    - link "Wikidata" [ref=f1e611] [cursor=pointer]:
+                      - /url: https://www.wikidata.org/wiki/
+                    - text: Free knowledge base
+                - listitem [ref=f1e612]:
+                  - link [ref=f1e615] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Wikifunctions-logo.svg
+                    - img "Wikifunctions logo" [ref=f1e616]
+                  - generic [ref=f1e617]:
+                    - link "Wikifunctions" [ref=f1e619] [cursor=pointer]:
+                      - /url: https://www.wikifunctions.org/wiki/
+                    - text: Catalog of computer functions
+                - listitem [ref=f1e620]:
+                  - generic [ref=f1e624]:
+                    - link "Wikiquote" [ref=f1e626] [cursor=pointer]:
+                      - /url: https://en.wikiquote.org/wiki/
+                    - text: Collection of quotations
+                - listitem [ref=f1e627]:
+                  - link [ref=f1e630] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Wikisource-logo.svg
+                    - img "Wikisource logo" [ref=f1e631]
+                  - generic [ref=f1e632]:
+                    - link "Wikisource" [ref=f1e634] [cursor=pointer]:
+                      - /url: https://en.wikisource.org/wiki/
+                    - text: Free-content library
+                - listitem [ref=f1e635]:
+                  - link [ref=f1e638] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Wikispecies-logo.svg
+                    - img "Wikispecies logo" [ref=f1e639]
+                  - generic [ref=f1e640]:
+                    - link "Wikispecies" [ref=f1e642] [cursor=pointer]:
+                      - /url: https://species.wikimedia.org/wiki/
+                    - text: Directory of species
+                - listitem [ref=f1e643]:
+                  - link [ref=f1e646] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Wikiversity_logo_2017.svg
+                    - img "Wikiversity logo" [ref=f1e647]
+                  - generic [ref=f1e648]:
+                    - link "Wikiversity" [ref=f1e650] [cursor=pointer]:
+                      - /url: https://en.wikiversity.org/wiki/
+                    - text: Free learning tools
+                - listitem [ref=f1e651]:
+                  - link [ref=f1e654] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Wikivoyage-Logo-v3-icon.svg
+                    - img "Wikivoyage logo" [ref=f1e655]
+                  - generic [ref=f1e656]:
+                    - link "Wikivoyage" [ref=f1e658] [cursor=pointer]:
+                      - /url: https://en.wikivoyage.org/wiki/
+                    - text: Free travel guide
+                - listitem [ref=f1e659]:
+                  - link [ref=f1e662] [cursor=pointer]:
+                    - /url: https://en.wikipedia.org/wiki/File:Wiktionary-logo-en-v2.svg
+                    - img "Wiktionary logo" [ref=f1e663]
+                  - generic [ref=f1e664]:
+                    - link "Wiktionary" [ref=f1e666] [cursor=pointer]:
+                      - /url: https://en.wiktionary.org/wiki/
+                    - text: Dictionary and thesaurus
+            - heading "Wikipedia languages" [level=2] [ref=f1e667]
+            - generic [ref=f1e669]:
+              - paragraph [ref=f1e670]:
+                - text: This Wikipedia is written in
+                - link "English" [ref=f1e671] [cursor=pointer]:
+                  - /url: https://en.wikipedia.org/wiki/English_language
+                - text: . Many
+                - link "other Wikipedias are available" [ref=f1e672] [cursor=pointer]:
+                  - /url: https://meta.wikimedia.org/wiki/List%20of%20Wikipedias
+                - text: ; some of the largest are listed below.
+              - list [ref=f1e673]:
+                - listitem [ref=f1e674]:
+                  - heading "1,000,000+ articles" [level=3] [ref=f1e677]
+                  - list [ref=f1e680]:
+                    - listitem [ref=f1e681]:
+                      - link "العربية" [ref=f1e682] [cursor=pointer]:
+                        - /url: https://ar.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e683]:
+                      - link "Deutsch" [ref=f1e684] [cursor=pointer]:
+                        - /url: https://de.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e685]:
+                      - link "Español" [ref=f1e686] [cursor=pointer]:
+                        - /url: https://es.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e687]:
+                      - link "فارسی" [ref=f1e688] [cursor=pointer]:
+                        - /url: https://fa.wikipedia.org/wiki/
+                      - text: ‎ ·
+                    - listitem [ref=f1e689]:
+                      - link "Français" [ref=f1e690] [cursor=pointer]:
+                        - /url: https://fr.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e691]:
+                      - link "Italiano" [ref=f1e692] [cursor=pointer]:
+                        - /url: https://it.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e693]:
+                      - link "Nederlands" [ref=f1e694] [cursor=pointer]:
+                        - /url: https://nl.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e695]:
+                      - link "日本語" [ref=f1e696] [cursor=pointer]:
+                        - /url: https://ja.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e697]:
+                      - link "Polski" [ref=f1e698] [cursor=pointer]:
+                        - /url: https://pl.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e699]:
+                      - link "Português" [ref=f1e700] [cursor=pointer]:
+                        - /url: https://pt.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e701]:
+                      - link "Русский" [ref=f1e702] [cursor=pointer]:
+                        - /url: https://ru.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e703]:
+                      - link "Svenska" [ref=f1e704] [cursor=pointer]:
+                        - /url: https://sv.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e705]:
+                      - link "Українська" [ref=f1e706] [cursor=pointer]:
+                        - /url: https://uk.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e707]:
+                      - link "Tiếng Việt" [ref=f1e708] [cursor=pointer]:
+                        - /url: https://vi.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e709]:
+                      - link "中文" [ref=f1e710] [cursor=pointer]:
+                        - /url: https://zh.wikipedia.org/wiki/
+                - listitem [ref=f1e711]:
+                  - heading "250,000+ articles" [level=3] [ref=f1e714]
+                  - list [ref=f1e717]:
+                    - listitem [ref=f1e718]:
+                      - link "Bahasa Indonesia" [ref=f1e719] [cursor=pointer]:
+                        - /url: https://id.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e720]:
+                      - link "Bahasa Melayu" [ref=f1e721] [cursor=pointer]:
+                        - /url: https://ms.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e722]:
+                      - link "Bân-lâm-gú" [ref=f1e723] [cursor=pointer]:
+                        - /url: https://zh-min-nan.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e724]:
+                      - link "Български" [ref=f1e725] [cursor=pointer]:
+                        - /url: https://bg.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e726]:
+                      - link "Català" [ref=f1e727] [cursor=pointer]:
+                        - /url: https://ca.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e728]:
+                      - link "Čeština" [ref=f1e729] [cursor=pointer]:
+                        - /url: https://cs.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e730]:
+                      - link "Dansk" [ref=f1e731] [cursor=pointer]:
+                        - /url: https://da.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e732]:
+                      - link "Eesti" [ref=f1e733] [cursor=pointer]:
+                        - /url: https://et.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e734]:
+                      - link "Ελληνικά" [ref=f1e735] [cursor=pointer]:
+                        - /url: https://el.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e736]:
+                      - link "Esperanto" [ref=f1e737] [cursor=pointer]:
+                        - /url: https://eo.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e738]:
+                      - link "Euskara" [ref=f1e739] [cursor=pointer]:
+                        - /url: https://eu.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e740]:
+                      - link "עברית" [ref=f1e741] [cursor=pointer]:
+                        - /url: https://he.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e742]:
+                      - link "Հայերեն" [ref=f1e743] [cursor=pointer]:
+                        - /url: https://hy.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e744]:
+                      - link "한국어" [ref=f1e745] [cursor=pointer]:
+                        - /url: https://ko.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e746]:
+                      - link "Magyar" [ref=f1e747] [cursor=pointer]:
+                        - /url: https://hu.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e748]:
+                      - link "Norsk bokmål" [ref=f1e749] [cursor=pointer]:
+                        - /url: https://no.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e750]:
+                      - link "Română" [ref=f1e751] [cursor=pointer]:
+                        - /url: https://ro.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e752]:
+                      - link "Simple English" [ref=f1e753] [cursor=pointer]:
+                        - /url: https://simple.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e754]:
+                      - link "Slovenčina" [ref=f1e755] [cursor=pointer]:
+                        - /url: https://sk.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e756]:
+                      - link "Srpski" [ref=f1e757] [cursor=pointer]:
+                        - /url: https://sr.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e758]:
+                      - link "Srpskohrvatski" [ref=f1e759] [cursor=pointer]:
+                        - /url: https://sh.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e760]:
+                      - link "Suomi" [ref=f1e761] [cursor=pointer]:
+                        - /url: https://fi.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e762]:
+                      - link "Türkçe" [ref=f1e763] [cursor=pointer]:
+                        - /url: https://tr.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e764]:
+                      - link "Oʻzbekcha" [ref=f1e765] [cursor=pointer]:
+                        - /url: https://uz.wikipedia.org/wiki/
+                - listitem [ref=f1e766]:
+                  - heading "50,000+ articles" [level=3] [ref=f1e769]
+                  - list [ref=f1e772]:
+                    - listitem [ref=f1e773]:
+                      - link "Asturianu" [ref=f1e774] [cursor=pointer]:
+                        - /url: https://ast.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e775]:
+                      - link "Azərbaycanca" [ref=f1e776] [cursor=pointer]:
+                        - /url: https://az.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e777]:
+                      - link "বাংলা" [ref=f1e778] [cursor=pointer]:
+                        - /url: https://bn.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e779]:
+                      - link "Bosanski" [ref=f1e780] [cursor=pointer]:
+                        - /url: https://bs.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e781]:
+                      - link "کوردی" [ref=f1e782] [cursor=pointer]:
+                        - /url: https://ckb.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e783]:
+                      - link "Frysk" [ref=f1e784] [cursor=pointer]:
+                        - /url: https://fy.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e785]:
+                      - link "Gaeilge" [ref=f1e786] [cursor=pointer]:
+                        - /url: https://ga.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e787]:
+                      - link "Galego" [ref=f1e788] [cursor=pointer]:
+                        - /url: https://gl.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e789]:
+                      - link "Hrvatski" [ref=f1e790] [cursor=pointer]:
+                        - /url: https://hr.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e791]:
+                      - link "ქართული" [ref=f1e792] [cursor=pointer]:
+                        - /url: https://ka.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e793]:
+                      - link "Kurdî" [ref=f1e794] [cursor=pointer]:
+                        - /url: https://ku.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e795]:
+                      - link "Latviešu" [ref=f1e796] [cursor=pointer]:
+                        - /url: https://lv.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e797]:
+                      - link "Lietuvių" [ref=f1e798] [cursor=pointer]:
+                        - /url: https://lt.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e799]:
+                      - link "മലയാളം" [ref=f1e800] [cursor=pointer]:
+                        - /url: https://ml.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e801]:
+                      - link "Македонски" [ref=f1e802] [cursor=pointer]:
+                        - /url: https://mk.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e803]:
+                      - link "မြန်မာဘာသာ" [ref=f1e804] [cursor=pointer]:
+                        - /url: https://my.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e805]:
+                      - link "Norsk nynorsk" [ref=f1e806] [cursor=pointer]:
+                        - /url: https://nn.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e807]:
+                      - link "ਪੰਜਾਬੀ" [ref=f1e808] [cursor=pointer]:
+                        - /url: https://pa.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e809]:
+                      - link "Shqip" [ref=f1e810] [cursor=pointer]:
+                        - /url: https://sq.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e811]:
+                      - link "Slovenščina" [ref=f1e812] [cursor=pointer]:
+                        - /url: https://sl.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e813]:
+                      - link "ไทย" [ref=f1e814] [cursor=pointer]:
+                        - /url: https://th.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e815]:
+                      - link "తెలుగు" [ref=f1e816] [cursor=pointer]:
+                        - /url: https://te.wikipedia.org/wiki/
+                      - text: ·
+                    - listitem [ref=f1e817]:
+                      - link "اردو" [ref=f1e818] [cursor=pointer]:
+                        - /url: https://ur.wikipedia.org/wiki/
+        - generic [ref=f1e819]:
+          - button "349 languages" [ref=f1e820] [cursor=pointer]
+          - generic [ref=f1e823]: 349 languages
+    - contentinfo [ref=f1e825]:
+      - list [ref=f1e826]:
+        - listitem [ref=f1e827]:
+          - text: Page was rendered with
+          - link "Parsoid" [ref=f1e828] [cursor=pointer]:
+            - /url: https://www.mediawiki.org/wiki/Special:MyLanguage/Parsoid
+          - text: .
+        - listitem [ref=f1e829]:
+          - text: Text is available under the
+          - link "Creative Commons Attribution-ShareAlike 4.0 License" [ref=f1e830] [cursor=pointer]:
+            - /url: https://en.wikipedia.org/wiki/Wikipedia:Text_of_the_Creative_Commons_Attribution-ShareAlike_4.0_International_License
+          - text: ; additional terms may apply. By using this site, you agree to the
+          - link "Terms of Use" [ref=f1e831] [cursor=pointer]:
+            - /url: https://foundation.wikimedia.org/wiki/Special:MyLanguage/Policy:Terms_of_Use
+          - text: and
+          - link "Privacy Policy" [ref=f1e832] [cursor=pointer]:
+            - /url: https://foundation.wikimedia.org/wiki/Special:MyLanguage/Policy:Privacy_policy
+          - text: . Wikipedia® is a registered trademark of the
+          - link "Wikimedia Foundation, Inc." [ref=f1e833] [cursor=pointer]:
+            - /url: https://wikimediafoundation.org/
+          - text: ", a non-profit organization."
+      - list:
+        - listitem [ref=f1e834]:
+          - link "Privacy policy" [ref=f1e835] [cursor=pointer]:
+            - /url: https://foundation.wikimedia.org/wiki/Special:MyLanguage/Policy:Privacy_policy
+        - listitem [ref=f1e836]:
+          - link "About Wikipedia" [ref=f1e837] [cursor=pointer]:
+            - /url: /wiki/Wikipedia:About
+        - listitem [ref=f1e838]:
+          - link "Disclaimers" [ref=f1e839] [cursor=pointer]:
+            - /url: /wiki/Wikipedia:General_disclaimer
+        - listitem [ref=f1e840]:
+          - link "Contact Wikipedia" [ref=f1e841] [cursor=pointer]:
+            - /url: //en.wikipedia.org/wiki/Wikipedia:Contact_us
+        - listitem [ref=f1e842]:
+          - link "Legal & safety contacts" [ref=f1e843] [cursor=pointer]:
+            - /url: https://foundation.wikimedia.org/wiki/Special:MyLanguage/Legal:Wikimedia_Foundation_Legal_and_Safety_Contact_Information
+        - listitem [ref=f1e844]:
+          - link "Code of Conduct" [ref=f1e845] [cursor=pointer]:
+            - /url: https://foundation.wikimedia.org/wiki/Special:MyLanguage/Policy:Universal_Code_of_Conduct
+        - listitem [ref=f1e846]:
+          - link "Developers" [ref=f1e847] [cursor=pointer]:
+            - /url: https://developer.wikimedia.org
+        - listitem [ref=f1e848]:
+          - link "Statistics" [ref=f1e849] [cursor=pointer]:
+            - /url: https://stats.wikimedia.org/#/en.wikipedia.org
+        - listitem [ref=f1e850]:
+          - link "Cookie statement" [ref=f1e851] [cursor=pointer]:
+            - /url: https://foundation.wikimedia.org/wiki/Special:MyLanguage/Policy:Cookie_statement
+        - listitem [ref=f1e852]:
+          - link "Mobile view" [ref=f1e853] [cursor=pointer]:
+            - /url: //en.wikipedia.org/w/index.php?title=Main_Page&mobileaction=toggle_view_mobile
+      - list [ref=f1e854]:
+        - listitem [ref=f1e855]:
+          - link [ref=f1e856] [cursor=pointer]:
+            - /url: https://www.wikimedia.org/
+            - img "Wikimedia Foundation" [ref=f1e858]
+        - listitem [ref=f1e859]:
+          - link [ref=f1e860] [cursor=pointer]:
+            - /url: https://www.mediawiki.org/
+            - img "Powered by MediaWiki" [ref=f1e862]
+  - generic [ref=f1e863]:
+    - list

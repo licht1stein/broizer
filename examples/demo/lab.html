@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>broizer lab</title>
+<style>body{font:15px system-ui;margin:40px;max-width:720px} section{margin:18px 0} iframe{width:100%;height:90px;border:1px solid #ccc}</style>
+</head>
+<body>
+  <h1>Lab</h1>
+  <nav><a href="/lab.html#/" data-route="/">Home</a> · <a href="/lab.html#/about" data-route="/about">About</a></nav>
+  <section id="view"><h2>Home view</h2></section>
+  <section>
+    <form id="signup">
+      <label>Email <input name="email" type="email"></label>
+      <label>Plan <select name="plan"><option value="free">Free</option><option value="pro">Pro</option></select></label>
+      <label><input type="checkbox" name="terms"> I agree</label>
+      <label>Avatar <input type="file" name="avatar"></label>
+      <button type="submit">Sign up</button>
+    </form>
+    <p id="result" role="status"></p>
+  </section>
+  <section>
+    <button id="confirm">Delete account</button>
+    <button id="prompt">Rename</button>
+    <button id="popup">Open help</button>
+    <a href="/frame.html" target="_blank">Widget docs</a>
+    <button id="slow">Load report</button>
+    <p id="dialog-out"></p>
+    <div id="report"></div>
+  </section>
+  <ul aria-label="Todos"><li><input type="checkbox"> <span>Buy milk</span></li><li><input type="checkbox"> <span>Walk dog</span></li></ul>
+  <iframe title="Widget" id="frame"></iframe>
+  <script>
+    const view = document.getElementById('view');
+    const routes = { '/': '<h2>Home view</h2>', '/about': '<h2>About view</h2><p>Made for tests.</p>' };
+    const render = () => { view.innerHTML = routes[location.hash.slice(1) || '/'] || '<h2>404</h2>'; };
+    window.addEventListener('hashchange', render);
+    document.querySelectorAll('[data-route]').forEach((a) => a.onclick = (e) => { e.preventDefault(); history.pushState({}, '', '/lab.html#' + a.dataset.route); render(); });
+    document.getElementById('signup').onsubmit = (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      document.getElementById('result').textContent = `Signed up ${f.get('email')} on ${f.get('plan')}${f.get('terms') ? ' (terms ok)' : ''}${f.get('avatar') && f.get('avatar').name ? ' with ' + f.get('avatar').name : ''}`;
+    };
+    document.getElementById('confirm').onclick = () => { document.getElementById('dialog-out').textContent = confirm('Really delete?') ? 'Deleted' : 'Kept'; };
+    document.getElementById('prompt').onclick = () => { document.getElementById('dialog-out').textContent = 'Name: ' + prompt('New name?', 'Ada'); };
+    document.getElementById('popup').onclick = () => window.open('/index.html', '_blank');
+    document.getElementById('slow').onclick = () => { document.getElementById('report').textContent = 'Loading…'; setTimeout(() => { document.getElementById('report').innerHTML = '<table><tr><th>Total</th><td>42</td></tr></table>'; }, 1200); };
+    // cross-origin frame: same server under the other loopback name
+    const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+    document.getElementById('frame').src = `${location.protocol}//${other}:${location.port}/frame.html`;
+  </script>
+</body>
+</html>

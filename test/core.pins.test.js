@@ -1,0 +1,129 @@
+// The pin reducer: table-driven transitions plus property-based checks over
+// random command sequences (seeded, so failures reproduce).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as Pins from '../src/core/pins.js';
+
+const T0 = Date.parse('2026-12-07T12:00:00Z');
+let n = 0;
+const ctx = (now = T0) => ({ now, newId: (p) => `${p}_${String(++n).padStart(8, '0')}` });
+const run = (state, cmd, now = T0) => {
+  const d = Pins.decide(state, cmd, ctx(now));
+  return { ...d, state: d.events.reduce(Pins.apply, state) };
+};
+const create = (state, over = {}, now = T0) => run(state, { type: 'create', fields: { comment: 'c', url: 'http://localhost:3000/', ...over.fields }, origin: over.origin || 'http://localhost:3000', project: 'project' in over ? over.project : '/p/a', pageKey: 'http://localhost:3000/' }, now);
+
+test('transitions (table)', () => {
+  let s = Pins.initialState();
+  const a = create(s); s = a.state;
+  const id = a.id;
+  const cases = [
+    [{ type: 'claim', id, agent: 'x', leaseSeconds: 60 }, null, 'claimed'],
+    [{ type: 'claim', id, agent: 'y' }, /claimed by x/, 'claimed'],
+    [{ type: 'resolve', id, agent: 'y' }, /only that agent/, 'claimed'],
+    [{ type: 'release', id, agent: 'y' }, /not claimed by y/, 'claimed'],
+    [{ type: 'reply', id, agent: 'x', message: '' }, /message is required/, 'claimed'],
+    [{ type: 'reply', id, agent: 'x', message: 'q?' }, null, 'claimed'],
+    [{ type: 'release', id, agent: 'x' }, null, 'pending'],
+    [{ type: 'reopen', id }, /not resolved/, 'pending'],
+    [{ type: 'resolve', id, agent: 'y', note: 'done' }, null, 'resolved'],
+    [{ type: 'claim', id, agent: 'x' }, /already resolved/, 'resolved'],
+    [{ type: 'resolve', id, agent: 'x' }, /already resolved/, 'resolved'],
+    [{ type: 'reopen', id, by: 'You' }, null, 'pending'],
+    [{ type: 'claim', id: 'p_nope0000', agent: 'x' }, /no such pin/, 'pending'],
+    [{ type: 'bogus' }, /unknown command/, 'pending'],
+  ];
+  for (const [cmd, err, status] of cases) {
+    const r = run(s, cmd);
+    if (err) { assert.match(r.error, err, JSON.stringify(cmd)); assert.equal(r.events.length, 0); }
+    else { assert.equal(r.error, undefined, JSON.stringify(cmd)); s = r.state; }
+    assert.equal(Pins.get(s, id, T0).status, status, JSON.stringify(cmd));
+  }
+  assert.deepEqual(Pins.get(s, id, T0).thread.map((t) => t.kind || t.from), ['human', 'claimed', 'agent', 'released', 'agent', 'resolved', 'reopened']);
+});
+
+test('leases expire by the clock passed in, not by a timer', () => {
+  let s = create(Pins.initialState()).state;
+  const id = s.order[0];
+  s = run(s, { type: 'claim', id, agent: 'x', leaseSeconds: 60 }).state;
+  assert.equal(Pins.get(s, id, T0 + 59_000).status, 'claimed');
+  assert.equal(Pins.get(s, id, T0 + 60_000).status, 'pending');
+  assert.ok(!run(s, { type: 'claim', id, agent: 'y' }, T0 + 30_000).events.length);
+  assert.ok(run(s, { type: 'claim', id, agent: 'y' }, T0 + 61_000).events.length);
+});
+
+test('claim without id: own project first, then the inbox; inbox claim adopts', () => {
+  let s = Pins.initialState();
+  s = create(s, { project: null, fields: { comment: 'stray' } }).state;
+  s = create(s, { project: '/p/a', fields: { comment: 'mine' } }).state;
+  s = create(s, { project: '/p/b', fields: { comment: 'theirs' } }).state;
+  const r = run(s, { type: 'claim', agent: 'x', project: '/p/a' });
+  assert.equal(Pins.get(r.state, r.id, T0).comment, 'mine');
+  const r2 = run(r.state, { type: 'claim', agent: 'x', project: '/p/a' });
+  assert.equal(Pins.get(r2.state, r2.id, T0).project, '/p/a', 'inbox pin adopted');
+  assert.match(run(r2.state, { type: 'claim', agent: 'x', project: '/p/a' }).error, /no pending/);
+});
+
+test('effects are data: who hears about what', () => {
+  let s = Pins.initialState();
+  const c = create(s); s = c.state;
+  const kinds = (e, st) => Pins.effects(e, st, T0).map((x) => x.kind + (x.event ? ':' + x.event : ''));
+  assert.deepEqual(kinds(c.events[0], s), ['pages', 'agents:pin.created', 'wake', 'mirror']);
+  const cl = run(s, { type: 'claim', id: c.id, agent: 'x' });
+  assert.deepEqual(kinds(cl.events[0], cl.state), ['pages', 'mirror'], 'agent actions do not echo to agents');
+  const rep = run(cl.state, { type: 'reply', id: c.id, from: 'human', agent: 'You', message: 'hi' });
+  assert.deepEqual(kinds(rep.events[0], rep.state), ['pages', 'agents:pin.updated', 'mirror']);
+  const page = Pins.effects(c.events[0], s, T0)[0].msg.pin;
+  assert.equal(page.project, undefined, 'pages never see local paths');
+});
+
+// ---------------------------------------------------------- properties
+
+function rng(seed) {
+  let x = seed >>> 0 || 1;
+  return () => ((x ^= x << 13), (x ^= x >>> 17), (x ^= x << 5), (x >>> 0) / 2 ** 32);
+}
+
+test('property: any command sequence keeps the invariants, and replay == state', () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const r = rng(seed);
+    const pick = (xs) => xs[Math.floor(r() * xs.length)];
+    let s = Pins.initialState();
+    let now = T0;
+    const log = [];
+    for (let step = 0; step < 60; step++) {
+      now += Math.floor(r() * 120_000);
+      const id = s.order.length && r() < 0.9 ? pick(s.order) : 'p_missing00';
+      const agent = pick(['a', 'b', 'c']);
+      const cmd = pick([
+        () => ({ type: 'create', fields: { comment: 'x' + step, id: r() < 0.2 && s.order.length ? s.order[0] : undefined }, origin: pick(['http://localhost:1', 'https://x.test']), project: pick([null, '/p/a', '/p/b']), pageKey: 'k' }),
+        () => ({ type: 'claim', id: r() < 0.3 ? undefined : id, agent, project: pick(['/p/a', '/p/b']), leaseSeconds: pick([10, 60, 600]) }),
+        () => ({ type: 'release', id, agent }),
+        () => ({ type: 'reply', id, agent, message: r() < 0.1 ? '' : 'm' }),
+        () => ({ type: 'resolve', id, agent, by: pick(['agent', 'human']) }),
+        () => ({ type: 'reopen', id }),
+      ])();
+      const d = Pins.decide(s, cmd, ctx(now));
+      assert.ok(d.error ? d.events.length === 0 : d.events.length === 1, 'a command yields an error xor events');
+      log.push(...d.events);
+      const before = d.events[0] && s.pins[d.events[0].id]?.rev;
+      s = d.events.reduce(Pins.apply, s);
+      if (before) assert.equal(s.pins[d.events[0].id].rev, before + 1, 'every applied event bumps the pin rev');
+    }
+    assert.deepEqual(Pins.replay(log), s, `seed ${seed}: replaying the log rebuilds the state`);
+    const ids = new Set(s.order);
+    assert.equal(ids.size, s.order.length, 'ids are unique');
+    const byOrigin = {};
+    for (const id of s.order) {
+      const p = Pins.get(s, id, now);
+      const key = p.origin + '#' + p.number;
+      assert.ok(!byOrigin[key], `seed ${seed}: numbers are unique per origin`);
+      byOrigin[key] = 1;
+      assert.ok(['pending', 'claimed', 'resolved'].includes(p.status));
+      if (p.status === 'claimed') assert.ok(p.claimed_by && Date.parse(p.lease_until) > now, 'a live claim has an owner and a future lease');
+      if (p.status === 'resolved') assert.ok(p.resolved_by && !p.lease_until);
+      assert.equal(p.thread[0].from, 'human', 'threads start with the human comment');
+      assert.ok(p.thread.length <= 200);
+    }
+  }
+});

@@ -24,6 +24,7 @@ async function main() {
   // --- daemon
   const daemon = child(process.execPath, [CLI, 'daemon'], { env: { ...process.env, ...env } });
   await until(() => daemon.out.includes('running'), 8000, 'daemon');
+  globalThis.__daemonOut = () => daemon.out;
   step(`daemon up: ${base}, socket ${path.join(home, 'agent.sock')} (mode ${(fs.statSync(path.join(home, 'agent.sock')).mode & 0o777).toString(8)})`);
 
   // --- two projects, each with a dev server
@@ -123,7 +124,7 @@ async function main() {
   assert.ok(img && img.data.length > 1000);
   if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'agent-driving.png'), Buffer.from(img.data, 'base64'));
   const filtered = await A.call('browser', { action: 'snapshot', filter: 'button' });
-  assert.match(filtered.text, /^\s+\d+: .*button/m);
+  assert.match(filtered.text, /### Snapshot matching \/button\/i[\s\S]*button "Save changes"/);
   step(`agent clicked ${ref} by ref (console error came back inline), took a screenshot (image content) and filtered a snapshot`);
   const status = spawn(process.execPath, [CLI, 'status'], { env: { ...process.env, ...env } });
   let st = '';
@@ -144,7 +145,8 @@ async function main() {
   await A.call('browser', { tab: human.id, action: 'click', ref: liveRef });
   await sleep(1700);
   const logs = await A.call('recent_logs', { kinds: ['network'] });
-  assert.ok(logs.json.events.some((e) => e.status === 404 && e.url.includes('/api/missing') && !e.url.includes('abc123')));
+  assert.match(logs.text, /404 GET http:\/\/[^\s]*\/api\/missing/);
+  assert.doesNotMatch(logs.text, /abc123/);
   await shot(page, 'live-control.png');
   await page.evaluate('window.__broizer.ui.control(false)');
   await assert.rejects(A.call('browser', { tab: human.id, action: 'snapshot' }), /not allowed agent control|agent control is off/);
@@ -194,5 +196,5 @@ async function main() {
 
 main().then(
   async () => { for (const c of cleanups.reverse()) try { await c(); } catch {} process.exit(0); },
-  async (e) => { console.error('\nsmoke test FAILED:', e); for (const c of cleanups.reverse()) try { await c(); } catch {} process.exit(1); }
+  async (e) => { console.error('\nsmoke test FAILED:', e); if (globalThis.__daemonOut) console.error('--- daemon output ---\n' + globalThis.__daemonOut()); for (const c of cleanups.reverse()) try { await c(); } catch {} process.exit(1); }
 );

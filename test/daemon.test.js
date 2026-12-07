@@ -16,9 +16,12 @@ test('HTTP: Host check, origin policy, install key, script, health', async (t) =
   assert.match(js.headers.get('content-type'), /javascript/);
   assert.match(await js.text(), /broizer/);
   assert.equal((await post(d.base, '/events', { events: [pinEvent()] }, LOCAL)).status, 200, 'loopback origin ok');
+  const r127 = await fetch(d.base + '/pins', { headers: { origin: 'http://127.0.0.1:3000' } });
+  assert.equal(r127.headers.get('access-control-allow-origin'), 'http://127.0.0.1:3000', 'CORS echoes the exact origin, not the normalized one');
   assert.equal((await post(d.base, '/events', { events: [pinEvent()] }, { origin: 'https://evil.test' })).status, 403);
   assert.equal((await post(d.base, '/events', { events: [pinEvent()] }, { origin: 'null' })).status, 403);
-  assert.equal((await post(d.base, '/events?k=test-secret-123', { events: [pinEvent({ url: 'https://app.test/' })] }, { origin: 'https://app.test' })).status, 200, 'non-loopback with key ok');
+  assert.equal((await post(d.base, '/events', { events: [pinEvent({ url: 'https://app.test/' })] }, { origin: 'https://app.test', 'x-broizer-key': 'test-secret-123' })).status, 200, 'non-loopback with key (header) ok');
+  assert.equal((await post(d.base, '/events?k=test-secret-123', { events: [pinEvent({ url: 'https://app.test/' })] }, { origin: 'https://app.test' })).status, 403, 'the key is never accepted from a URL');
   // DNS rebinding: a foreign Host header is refused
   const status = await new Promise((r) => http.get({ host: '127.0.0.1', port: d.port, path: '/health', headers: { host: 'attacker.test' } }, (res) => { res.resume(); r(res.statusCode); }));
   assert.equal(status, 421);
@@ -69,7 +72,7 @@ test('socket: two projects get only their own pins; inbox goes to everyone; clai
   b.on('push', (e, x) => pb.push([e, x]));
   await post(d.base, '/events', { events: [pinEvent({ comment: 'shop pin' })] }, { origin: 'http://127.0.0.1:3000' });
   await post(d.base, '/events', { events: [pinEvent({ comment: 'blog pin', url: 'http://localhost:4000/' })] }, { origin: 'http://localhost:4000' });
-  await post(d.base, '/events?k=test-secret-123', { events: [pinEvent({ comment: 'stray', url: 'https://x.test/' })] }, { origin: 'https://x.test' });
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'stray', url: 'https://x.test/' })] }, { origin: 'https://x.test', 'x-broizer-key': 'test-secret-123' });
   await until(() => pa.length >= 2 && pb.length >= 2);
   assert.deepEqual(pa.map(([, x]) => x.pin.comment), ['shop pin', 'stray']);
   assert.deepEqual(pb.map(([, x]) => x.pin.comment), ['blog pin', 'stray']);
@@ -98,6 +101,45 @@ test('socket: hook.wait resolves on a new pin, newer waiter supersedes, timeout'
   await post(d.base, '/events', { events: [pinEvent({ comment: 'wake up' })] }, LOCAL);
   assert.equal((await second).pins[0].comment, 'wake up');
   assert.deepEqual(await a.call('hook.wait', { session: 's2', root: shop, timeout_ms: 50 }), { timeout: true });
+  // A comment that lands while the session is busy (no waiter) wakes the next wait at once.
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'while busy' })] }, LOCAL);
+  assert.deepEqual((await a.call('hook.wait', { session: 's1', root: shop, timeout_ms: 2000 })).pins.map((p) => p.comment), ['while busy']);
+  assert.deepEqual(await a.call('hook.wait', { session: 's1', root: shop, timeout_ms: 50 }), { timeout: true }, 'each pin wakes a session once');
+});
+
+test('socket: agent names are unique identities (two Claude sessions in one project)', async (t) => {
+  const shop = project(tmpDir('tt-dup'), 'shop', { origins: ['http://localhost:3000'] });
+  const d = await daemon();
+  t.after(() => d.close());
+  const a = await connectUnix(d.socket);
+  const b = await connectUnix(d.socket);
+  t.after(() => { a.close(); b.close(); });
+  assert.equal((await a.call('hello', { root: shop, agent: 'claude-code@shop' })).agent, 'claude-code@shop');
+  assert.equal((await b.call('hello', { root: shop, agent: 'claude-code@shop' })).agent, 'claude-code@shop#2');
+  const { body } = await post(d.base, '/events', { events: [pinEvent()] }, LOCAL);
+  const id = body.pins[0].id;
+  assert.ok((await a.call('pins.claim', { id })).ok);
+  const r = await b.call('pins.claim', { id });
+  assert.equal(r.ok, false, 'the second session cannot take over the first one\'s claim');
+  assert.match(r.error, /claimed by claude-code@shop until/);
+  assert.equal((await b.call('pins.resolve', { id })).ok, false);
+});
+
+test('HTTP: tab ids are bound to their origin; SSE tickets; session-only stop', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  await post(d.base, '/tabs/t_bound1', { url: 'http://localhost:3000/', control: true }, LOCAL);
+  assert.equal((await post(d.base, '/tabs/t_bound1', { url: 'https://evil.test/' }, { origin: 'https://evil.test', 'x-broizer-key': 'test-secret-123' })).status, 409);
+  assert.equal(d.tabs.get('t_bound1').origin, 'http://localhost:3000');
+  // keyed pages trade the key for a ticket bound to origin + tab
+  const k = { origin: 'https://app.test', 'x-broizer-key': 'test-secret-123' };
+  const { body } = await post(d.base, '/ticket', { tab: 't_app01' }, k);
+  const sse = (pathq, origin) => new Promise((r) => http.get({ host: '127.0.0.1', port: d.port, path: pathq, headers: { origin } }, (res) => { r(res.statusCode); res.destroy(); }));
+  assert.equal(await sse('/live?tab=t_app01', 'https://app.test'), 403, 'no ticket, no stream');
+  assert.equal(await sse('/live?tab=t_app01&ticket=' + encodeURIComponent(body.ticket), 'https://app.test'), 200);
+  assert.equal(await sse('/live?tab=t_other&ticket=' + encodeURIComponent(body.ticket), 'https://app.test'), 403, 'ticket is bound to the tab');
+  assert.equal(await sse('/live?tab=t_app01&ticket=' + encodeURIComponent(body.ticket), 'https://evil.test'), 403, 'ticket is bound to the origin');
+  assert.equal((await post(d.base, '/sessions/shop/stop', {}, LOCAL)).status, 403, 'only the session\'s pages can press Stop');
 });
 
 test('socket: live-tab commands need the human to switch control on', async (t) => {
