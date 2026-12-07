@@ -19,9 +19,12 @@ export function freePort() {
   return new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 }
 
-export function findChrome() {
+export async function findChrome() {
   for (const c of [process.env.CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']) if (c && fs.existsSync(c)) return c;
-  try { return execFileSync('which', ['google-chrome'], { encoding: 'utf8' }).trim(); } catch { return null; }
+  try { return execFileSync('which', ['google-chrome'], { encoding: 'utf8' }).trim(); } catch {}
+  // No system Chrome (Linux arm64): Playwright's downloaded Chromium.
+  try { const p = (await import('playwright-core')).chromium.executablePath(); if (p && fs.existsSync(p)) return p; } catch {}
+  return null;
 }
 
 export function child(cmd, args, opts = {}) {
@@ -65,7 +68,7 @@ export async function cdp(wsUrl) {
 }
 
 export async function humanBrowser(work, width = 1280, height = 820) {
-  const chrome = findChrome();
+  const chrome = await findChrome();
   if (!chrome) return null;
   const port = await freePort();
   const p = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(work, 'human-chrome')}`, `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' });

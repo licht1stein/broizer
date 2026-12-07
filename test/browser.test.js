@@ -4,14 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { findChrome } from '../src/browser/session.js';
+import { browserPath } from '../src/browser/session.js';
 import { connectUnix } from '../src/rpc.js';
 import { startDemo } from '../examples/serve.mjs';
 import { daemon, tmpDir, project, post, until } from './helpers.js';
 
 let hasPlaywright = true;
 try { await import('playwright-core'); } catch { hasPlaywright = false; }
-const skip = !hasPlaywright ? 'playwright-core not installed' : !findChrome() ? 'no Chrome/Chromium found' : false;
+const skip = !hasPlaywright ? 'playwright-core not installed' : !(await browserPath()) ? 'no Chrome/Chromium found (broizer install --browser)' : false;
 
 async function setup(t) {
   process.env.BROIZER_HEADLESS = '1';

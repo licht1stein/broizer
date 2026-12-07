@@ -23,6 +23,18 @@ export function findChrome(env = process.env, exists = fs.existsSync) {
   return CHROME_PATHS.find((p) => exists(p)) || null;
 }
 
+// Playwright's own Chromium: what `broizer install --browser` downloads when
+// there is no system Chrome (always the case on Linux arm64, e.g. a DGX Spark).
+export async function bundledChromium(exists = fs.existsSync) {
+  try {
+    const p = (await import('playwright-core')).chromium.executablePath();
+    return p && exists(p) ? p : null;
+  } catch { return null; }
+}
+
+// Any browser we can drive: a system Chrome first, else Playwright's.
+export const browserPath = async (env = process.env) => findChrome(env) || bundledChromium();
+
 export async function loadChromium() {
   try {
     return (await import('playwright-core')).chromium;
