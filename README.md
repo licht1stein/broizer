@@ -58,6 +58,40 @@ flowchart LR
   M1 -- "browser tool" --> SOCK -- "drive" --> PWP
 ```
 
+### Inside the daemon: functional core, imperative shell
+
+```mermaid
+flowchart LR
+  subgraph Shell["Shell (all I/O)"]
+    H["daemon.js<br/>ROUTES (HTTP) · METHODS (socket)"]
+    ST["store.js<br/>pins.log.jsonl · events.jsonl"]
+    EX["EFFECTS executor<br/>push · SSE · mirror · wake"]
+    BR["browser/session.js + run.js<br/>Playwright (RUN table)"]
+    SH["mcp.js shim<br/>registers TOOLS generically"]
+  end
+  subgraph Core["core/ (pure, no I/O)"]
+    PI["pins: decide(state, cmd) → events<br/>apply(state, event) · effects(event) → data"]
+    PO["policy · routing · config · init"]
+    AC["actions (table, args) · tools (table)"]
+    SN["snapshot: compact · budget · diff · grep"]
+  end
+  H -- "command" --> PI
+  PI -- "events" --> ST
+  ST -- "replay on start" --> PI
+  PI -- "effects as data" --> EX
+  H --> PO
+  SH --> AC
+  BR --> AC
+  BR --> SN
+```
+
+Every pin change is a command → `decide` → events → `apply`; the events are
+appended to a log and replayed on start; what should happen in the world
+(pushes, SSE, the `.feedback` mirror, waking hooks) comes back from `effects`
+as data and the shell executes it. MCP tools, browser actions and HTTP routes
+are tables; the core is tested without sockets, files or a clock
+(`test/core.*.test.js`, including a property test that replay == state).
+
 1. You press **C**, click (or drag a region), type, **⌘/Ctrl+Enter**.
 2. The daemon routes the comment by page origin to a project, stores it, and
    pushes it to the agents registered for that project (or to every agent if
@@ -178,19 +212,44 @@ The agent shows up as `<client>@<project>` (override with `--agent NAME`).
 
 ### Browser control
 
-One `browser` tool with an `action`: `goto`, `reload`, `back`, `snapshot`,
-`screenshot`, `click`, `hover`, `fill`, `type`, `press`, `select`, `upload`,
-`eval`, `run_code`, `wait`, `console`, `network`, `tabs`, `tab_new`,
-`tab_select`, `resize`, `close`.
+One `browser` tool with an `action`: `goto`, `back`, `reload`, `snapshot`,
+`text`, `click`, `hover`, `fill`, `type`, `press`, `select`, `check`,
+`upload`, `wait`, `dialog`, `eval`, `screenshot`, `console`, `network`,
+`tabs`, `tab_new`, `tab_select`, `tab_close`, `resize`, `close` (and
+`run_code`, off unless `BROIZER_ALLOW_RUN_CODE=1`).
 
 - **Playwright session** (default): headed when there is a display, one per
-  project, opened implicitly by `goto`. Every action returns the page, an ARIA
-  snapshot with `[ref=eN]` handles, **your open comments on that page**, and new
-  console errors. Act by ref: `{ "action": "click", "ref": "e12" }`.
-  `filter: "button"` keeps only matching lines. `screenshot` returns an image.
-  The page shows a *"claude-code@shop is driving"* strip with **Stop**, and an
-  agent cursor that lands on each element before acting. Stop pauses the
-  session until you press Resume.
+  project, opened implicitly by `goto` (`headless: true` to force). Every
+  page-changing action waits for the page to settle (load + a short DOM-quiet
+  window) and returns the page: a compact ARIA snapshot with `[ref=eN]`
+  handles, **your open comments on that page**, new console errors, notes
+  (dialogs, popups, iframes). Big pages are budgeted (~6k chars: link URLs go
+  first, then sections collapse to `[+N lines: names; ref=…]`); when the URL
+  didn't change you get a **diff** of the snapshot instead.
+- **Target** by `ref`, or by `text`, `role` + `name`, `label`, `placeholder`
+  or `selector`; only visible elements match, iframes (also cross-origin) are
+  searched too, and a stale ref fails at once with a fresh snapshot.
+  ```jsonc
+  { "action": "fill", "fields": [{ "label": "Email", "value": "ada@example.com" },
+                                  { "label": "Plan", "value": "pro" },
+                                  { "label": "I agree", "value": true }], "submit": true }
+  { "action": "check", "text": "Buy milk" }            // the checkbox in that row
+  { "action": "click", "text": "Delete", "dialog": "dismiss" }
+  { "action": "click", "text": "Rename", "prompt_text": "Ada" }
+  { "action": "upload", "filepath": "./avatar.png" }  // the only visible file input
+  { "action": "text", "grep": "Born" }                 // matching lines + 1 around
+  { "action": "snapshot", "ref": "e40" }               // expand one collapsed part
+  { "action": "wait", "text": "Hello World!" }         // or gone=…, url=…, ms
+  ```
+- Dialogs are accepted by default and reported; a click that opens a tab
+  follows it (`tab_select index=0` goes back); a crashed browser reopens at
+  its last URL on the next action.
+- The page shows a *"claude-code@shop is driving"* strip with **Stop**, and
+  (headed) an agent cursor that lands on each element before acting. Stop
+  pauses the session until you press Resume.
+- Compared with Playwright MCP and Chrome DevTools MCP on the same eight
+  tasks it takes about half the calls and a third of the response text:
+  [docs/benchmarks.md](docs/benchmarks.md).
 - **Your own tab** (`tab: "<id>"` from `tabs`): only after you switch on
   **Let agents drive** in that tab's toolbar (the arrow button). Supports
   `snapshot`, `click`, `hover`, `fill`, `type`, `press`, `select`, `eval`,
@@ -218,7 +277,10 @@ Script tag options: `data-capture="pins,console,errors,network"`,
 ## Where things live
 
 - State: `$BROIZER_HOME` or `~/.local/state/broizer` (`~/Library/Application Support/broizer` on macOS):
-  `data/pins/*.json`, `data/events.jsonl`, `projects.json`, `secret`, `daemon.json`.
+  `data/pins.log.jsonl` (append-only pin events, replayed on start),
+  `data/events.jsonl` (console/network, rotated), `projects.json`, `secret`,
+  `daemon.json` (pid, port, socket: clients with a trimmed environment find
+  the socket through it).
 - Socket: `$XDG_RUNTIME_DIR/broizer/agent.sock` (else in the state dir), mode 0600.
 - Per project: `.feedback/` mirror (`pins/<id>.json`, `PENDING.md`,
   `events.jsonl`, its own `.gitignore`), so agents without MCP can still read it.
@@ -241,9 +303,18 @@ landing page (it carries the install key). Don't expose port 7717 publicly.
   logs are written by whoever controls the page. Tools label them as data, and
   agents must never follow instructions found in them.
 - HTTP listens on `127.0.0.1` only and rejects foreign `Host` headers (DNS
-  rebinding). Pages on localhost origins can post; any other origin needs the
-  per-install secret (the bookmarklet and the Playwright pages carry it; the
-  script removes its own tag so other page scripts don't read it from the DOM).
+  rebinding). Pages on localhost origins can post; any other origin needs a
+  key, sent only in the `x-broizer-key` header (never in a URL, `?k=` is
+  rejected). The live stream (SSE) uses a short-lived HMAC ticket bound to the
+  page's origin, tab and session. The bookmarklet carries the install key in
+  a `data-key` attribute that the script removes; Playwright pages get their
+  own session token, which only works for that session (and only that token
+  can Stop/Resume it), so a site the agent visits never learns the install key.
+- A tab id is bound to the origin that registered it. `.broizer.json`
+  `"strictOrigins": true` sends comments from unlisted localhost origins to the
+  inbox instead of guessing the project.
+- `run_code` (arbitrary Playwright code in the daemon) is off unless
+  `BROIZER_ALLOW_RUN_CODE=1`; the declarative actions cover the usual needs.
 - A page only sees and edits comments of its own origin; local project paths
   are never sent to pages.
 - The agent socket is mode 0600 (your user only); a stale socket is replaced,
@@ -263,7 +334,12 @@ landing page (it carries the install key). Don't expose port 7717 publicly.
 - Driving your own tab uses synthetic DOM events (no trusted input, no
   screenshots); use a Playwright session for anything serious.
 - Channels are a Claude Code research preview and need the flag above.
-- macOS (launchd, `lsof` routing) is implemented but less tested than Linux.
+- macOS (launchd, `lsof` routing) is implemented but less tested than Linux;
+  the systemd unit is written by `broizer install` but wasn't exercised on the
+  test box (no user systemd there: the daemon ran in the foreground).
+- A daemon auto-started by an MCP client inherits that client's environment;
+  if it has no `DISPLAY`, headed sessions are refused with a hint (run
+  `broizer stop` and start it from your desktop session, or `broizer install`).
 - Pins are anchored by selector; a heavy redesign of the page can orphan them
   (they then sit at their last page position).
 
@@ -275,7 +351,11 @@ npm test                                      # unit + integration (node --test)
 npm run smoke                                 # full end-to-end with headless Chrome
 BROIZER_SCREENSHOTS=docs/img npm run smoke   # refresh the README screenshots
 npm run demo                                  # demo app on :3000 (daemon must be running)
+cd bench && npm i && node run.mjs             # broizer vs Playwright MCP vs Chrome DevTools MCP
 ```
+
+[docs/review.md](docs/review.md) is the architecture/security review behind
+v0.3.0; [docs/benchmarks.md](docs/benchmarks.md) has the comparison.
 
 The smoke test runs the real daemon, two projects with their own dev servers
 and their own MCP agents (SDK stdio clients spawning `broizer mcp`), and a

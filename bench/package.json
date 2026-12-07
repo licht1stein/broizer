@@ -1,0 +1,12 @@
+{
+  "name": "broizer-bench",
+  "private": true,
+  "type": "module",
+  "description": "Same browser tasks through broizer, Playwright MCP and Chrome DevTools MCP; counts calls, response size and time.",
+  "scripts": { "bench": "node run.mjs" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@playwright/mcp": "0.0.86",
+    "chrome-devtools-mcp": "1.15.0"
+  }
+}
