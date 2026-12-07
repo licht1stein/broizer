@@ -257,6 +257,9 @@ export async function startDaemon(opts = {}) {
       projects = registerProject(projects, { root, name: p.name, origins: p.origins || cfg.origins || [], strictOrigins: !!(p.strictOrigins ?? cfg.strictOrigins) }, iso());
       try { fs.writeFileSync(projectsFile, JSON.stringify(projects, null, 2)); } catch {}
       const proj = projects.find((x) => x.root === root);
+      // Comments left on this project's origins before it was known sit in the inbox.
+      const adopted = store.dispatch({ type: 'adopt', project: root, origins: proj.origins });
+      if (adopted.events.length) { log(`${proj.name}: adopted ${adopted.events.length} comment(s) from the inbox`); execute(adopted.effects); }
       const role = p.role || 'mcp';
       const wanted = p.agent || `agent@${proj.name}`;
       conn.meta = { id: newId('a'), project: root, name: proj.name, agent: role === 'mcp' ? uniqueName(agentNames(), wanted) : wanted, client: p.client || null, since: iso(), role };

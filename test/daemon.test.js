@@ -161,3 +161,20 @@ test('socket: live-tab commands need the human to switch control on', async (t) 
   await post(d.base, `/cmd/${cmd}`, { ok: true, result: '- button "Go" [ref=e1]' }, LOCAL);
   assert.match((await res).text, /ref=e1/);
 });
+
+test('socket: comments left before a project is known are adopted when its agent says hello', async (t) => {
+  const base = tmpDir('tt-adopt');
+  const shop = project(base, 'shop', { origins: ['http://localhost:3000'] });
+  const d = await daemon();
+  t.after(() => d.close());
+  const r = await post(d.base, '/events', { events: [pinEvent({ comment: 'early bird' })] }, LOCAL);
+  assert.equal(r.status, 200);
+  const a = await connectUnix(d.socket);
+  t.after(() => a.close());
+  const h = await a.call('hello', { root: shop, agent: 'claude-code@shop', origins: ['http://localhost:3000'] });
+  assert.equal(h.open, 1);
+  const pins = (await a.call('pins.list', { scope: 'mine' })).pins;
+  assert.equal(pins[0].project, shop, 'no longer in the inbox');
+  assert.equal((await a.call('info', {})).inbox, 0);
+  await until(() => fs.existsSync(path.join(shop, '.feedback', 'PENDING.md')));
+});

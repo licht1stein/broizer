@@ -135,6 +135,19 @@ const COMMANDS = {
     return one({ type: 'resolved', at: iso(now), id: p.id, agent: c.agent, by, note: text(c.note) }, { id: p.id });
   },
 
+  // A project just registered (an agent started there): comments left on its
+  // origins before anyone knew the project sat in the inbox; move the open
+  // ones over. c.origins are normalized origins from its .broizer.json.
+  adopt(state, c, { now }) {
+    if (!c.project) return fail('project is required');
+    const origins = new Set(c.origins || []);
+    const at = iso(now);
+    const events = list(state, { status: 'open', scope: 'inbox', limit: 1000 }, now)
+      .filter((p) => origins.has(p.origin))
+      .map((p) => ({ type: 'adopted', at, id: p.id, project: c.project }));
+    return { events };
+  },
+
   reopen(state, c, { now }) {
     const p = get(state, c.id, now);
     if (!p) return fail('no such pin: ' + c.id);
@@ -178,6 +191,7 @@ const APPLY = {
       thread: pushThread(p, ...(e.note ? [{ at: e.at, from: e.by, author: e.agent, message: e.note }] : []), say(e.at, 'resolved', e.agent, `Resolved by ${e.agent}`)),
     },
   }),
+  adopted: (pins, e, p) => ({ ...pins, [e.id]: { ...p, project: p.project || e.project } }),
   reopened: (pins, e, p) => ({
     ...pins,
     [e.id]: { ...p, status: 'pending', resolved_by: null, resolved_at: null, claimed_by: null, lease_until: null, thread: pushThread(p, say(e.at, 'reopened', e.by, `Reopened by ${e.by}`)) },
@@ -209,15 +223,17 @@ export const replay = (events, state = initialState()) => events.reduce(apply, s
 //   { kind: 'pages', origin, msg }             SSE to tabs of an origin
 //   { kind: 'mirror', root }                   rewrite <root>/.feedback
 //   { kind: 'wake', project }                  resolve hook waiters
+// An adopted pin wakes its new project's hooks (it was only in the inbox).
 export function effects(e, state, now) {
   const id = e.type === 'created' ? e.pin.id : e.id;
   const pin = get(state, id, now);
   if (!pin) return [];
-  const verb = { created: 'created', claimed: 'claim', released: 'release', replied: 'reply', resolved: 'resolve', reopened: 'reopen' }[e.type];
+  const verb = { created: 'created', claimed: 'claim', released: 'release', replied: 'reply', resolved: 'resolve', reopened: 'reopen', adopted: 'adopt' }[e.type];
   const byHuman = e.type === 'reopened' || (e.type === 'replied' && e.from === 'human') || (e.type === 'resolved' && e.by === 'human');
   return [
     { kind: 'pages', origin: pin.origin, msg: { type: 'pin', pin: publicPin(pin), event: verb } },
     ...(e.type === 'created' ? [{ kind: 'agents', project: pin.project, event: 'pin.created', data: { pin } }, { kind: 'wake', project: pin.project }] : []),
+    ...(e.type === 'adopted' ? [{ kind: 'wake', project: pin.project }] : []),
     ...(byHuman ? [{ kind: 'agents', project: pin.project, event: 'pin.updated', data: { pin, event: verb } }] : []),
     ...(pin.project ? [{ kind: 'mirror', root: pin.project }] : []),
   ];

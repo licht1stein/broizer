@@ -127,3 +127,22 @@ test('property: any command sequence keeps the invariants, and replay == state',
     }
   }
 });
+
+test('adopt: inbox pins on a newly registered project\'s origins move to it (and only those)', () => {
+  let s = Pins.initialState();
+  const a = create(s, { project: null }); s = a.state;                                   // inbox, :3000
+  const b = create(s, { project: null, origin: 'http://localhost:4000' }); s = b.state; // inbox, other origin
+  const c = create(s, { project: '/p/other' }); s = c.state;                            // already routed
+  const r = run(s, { type: 'resolve', id: a.id, agent: 'x' }); // resolved pins stay put
+  const d = create(r.state, { project: null }); s = d.state;
+  const out = run(s, { type: 'adopt', project: '/p/a', origins: ['http://localhost:3000'] });
+  assert.deepEqual(out.events.map((e) => [e.type, e.id]), [['adopted', d.id]]);
+  assert.equal(out.state.pins[d.id].project, '/p/a');
+  assert.equal(out.state.pins[a.id].project, null);
+  assert.equal(out.state.pins[b.id].project, null);
+  assert.equal(out.state.pins[c.id].project, '/p/other');
+  assert.deepEqual(Pins.effects(out.events[0], out.state, T0).map((e) => e.kind).sort(), ['mirror', 'pages', 'wake']);
+  assert.deepEqual(run(out.state, { type: 'adopt', project: '/p/a', origins: ['http://localhost:3000'] }).events, [], 'idempotent');
+  assert.match(Pins.decide(s, { type: 'adopt', origins: [] }, ctx()).error, /project/);
+  assert.deepEqual(Pins.replay([...[a, b, c].flatMap((x) => x.events), ...r.events, ...d.events, ...out.events]).pins[d.id].project, '/p/a', 'replays');
+});

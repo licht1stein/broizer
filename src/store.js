@@ -64,12 +64,13 @@ export function openStore(dir, { now = Date.now, id = newId, mirror = true, fs =
     const t = now();
     const d = Pins.decide(state, command, { now: t, newId: id });
     if (d.error) return { ok: false, error: d.error, pin: command.id ? Pins.get(state, command.id, t) : null, effects: [] };
+    if (!d.events.length) return { ok: true, pin: null, events: [], effects: [] };
     append(logFile, d.events);
     state = d.events.reduce(Pins.apply, state);
     const effects = d.events.flatMap((e) => Pins.effects(e, state, t));
     const roots = new Set(effects.filter((e) => e.kind === 'mirror').map((e) => e.root));
-    for (const r of roots) writeMirror(r, [d.id]);
-    return { ok: true, pin: Pins.get(state, d.id, t), effects: effects.filter((e) => e.kind !== 'mirror') };
+    for (const r of roots) writeMirror(r, d.id ? [d.id] : d.events.map((e) => e.id));
+    return { ok: true, pin: d.id ? Pins.get(state, d.id, t) : null, events: d.events, effects: effects.filter((e) => e.kind !== 'mirror') };
   }
 
   function rotate() {
