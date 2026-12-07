@@ -29,6 +29,7 @@ const HELP = `
                                    --browser also sets up Playwright for browser control
     broizer init                  in a project: write .mcp.json + Claude Code hooks
     broizer status                daemon, agents, tabs, browser sessions
+    broizer stop                  stop the running daemon (a service restarts it)
 
   ${bold('Use')}
     broizer bookmarklet           print the bookmarklet (works on any website)
@@ -282,6 +283,19 @@ async function info() {
 
 // --------------------------------------------------------------------- main
 
+// Stop the running daemon (from daemon.json); a service manager may restart it.
+async function cmdStop() {
+  let pid;
+  try { pid = JSON.parse(fs.readFileSync(path.join(P.stateDir(), 'daemon.json'), 'utf8')).pid; } catch {}
+  if (!pid) return say(`  ${dim('broizer is not running')}`);
+  try { process.kill(pid, 'SIGTERM'); } catch { return say(`  ${dim('broizer is not running')}`); }
+  for (let i = 0; i < 80; i++) {
+    try { process.kill(pid, 0); } catch { return say(`  ${green('●')} stopped broizer (pid ${pid})`); }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  say(`  ${yellow('●')} broizer (pid ${pid}) is still shutting down`);
+}
+
 const args = process.argv.slice(2);
 const cmd = args.shift() || 'help';
 try {
@@ -295,6 +309,7 @@ try {
   else if (cmd === 'install') await cmdInstall(args);
   else if (cmd === 'uninstall') cmdUninstall();
   else if (cmd === 'status') await cmdStatus();
+  else if (cmd === 'stop') await cmdStop();
   else if (cmd === 'bookmarklet') {
     const { bookmarklet } = await import('./landing.js');
     const i = await info();

@@ -63,6 +63,9 @@ export class Browsers {
 
   async open(name, { project, headless, agent, token } = {}) {
     const hl = headless ?? (this.env.BROIZER_HEADLESS ? this.env.BROIZER_HEADLESS !== '0' : !hasDisplay(this.env));
+    if (!hl && !this.launch && !hasDisplay(this.env)) {
+      throw new Error('a headed browser needs a display, and this daemon has none (no DISPLAY/WAYLAND_DISPLAY: it was probably auto-started by an MCP client with a trimmed environment). Restart it from your desktop session (`broizer stop && broizer daemon`, or `broizer install`), or drop headless:false.');
+    }
     const launch = this.launch || (async (opts) => (await loadChromium()).launch(opts));
     const browser = await launch({
       headless: hl,
