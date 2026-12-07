@@ -3,24 +3,35 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { createCollector } from '../collector/server.js';
+import { startDaemon } from '../src/daemon.js';
 
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const CLI = path.join(ROOT, 'src', 'cli.js');
 
 export function tmpDir(name = 'tt') {
   return fs.mkdtempSync(path.join(os.tmpdir(), name + '-'));
 }
 
-export async function startCollector(opts = {}) {
-  const c = createCollector({ port: 0, dir: path.join(tmpDir(), '.feedback'), log: () => {}, ...opts });
-  await c.listen();
-  return c;
+// A project dir that looks like a git checkout.
+export function project(base, name, config) {
+  const dir = path.join(base, name);
+  fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+  if (config) fs.writeFileSync(path.join(dir, '.telltale.json'), JSON.stringify(config));
+  return dir;
+}
+
+// A daemon on an ephemeral port with its own state dir and socket.
+export async function daemon(opts = {}) {
+  const home = opts.home || tmpDir('tt-home');
+  const d = await startDaemon({ home, port: 0, socket: path.join(home, 'agent.sock'), secret: 'test-secret-123', log: () => {}, cwdForPort: () => null, ...opts });
+  d.home = home;
+  return d;
 }
 
 // Load the browser client in a bare VM (no window/document): it then only
 // exports its pure helpers (scrubbing, formatting).
 export function loadClientHelpers() {
-  const code = fs.readFileSync(path.join(ROOT, 'client', 'telltale.js'), 'utf8');
+  const code = fs.readFileSync(path.join(ROOT, 'client', 't.js'), 'utf8');
   const module = { exports: {} };
   vm.runInNewContext(code, { module, URL, JSON, console });
   return module.exports;
@@ -29,7 +40,7 @@ export function loadClientHelpers() {
 export const pinEvent = (over = {}) => ({
   type: 'pin',
   comment: 'Button label is cut off',
-  url: 'http://127.0.0.1:3000/settings',
+  url: 'http://localhost:3000/settings',
   selector: 'button[data-testid="save"]',
   tag: 'button',
   text: 'Sav',
@@ -37,7 +48,19 @@ export const pinEvent = (over = {}) => ({
   ...over,
 });
 
-export async function postEvents(base, events, headers = {}) {
-  const r = await fetch(base + '/__telltale', { method: 'POST', headers: { 'content-type': 'text/plain', ...headers }, body: JSON.stringify({ events }) });
-  return { status: r.status, body: await r.json() };
+export async function post(base, route, body, headers = {}) {
+  const r = await fetch(base + route, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function until(fn, ms = 4000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('timed out');
+    await sleep(25);
+  }
 }

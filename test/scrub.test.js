@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scrubString, scrubValue, REDACTED } from '../collector/scrub.js';
+import { scrubString, scrubValue, REDACTED } from '../src/scrub.js';
 import { loadClientHelpers } from './helpers.js';
 
 const client = loadClientHelpers();
