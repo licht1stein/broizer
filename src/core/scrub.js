@@ -1,5 +1,5 @@
 // Server-side secret scrubbing. The browser client scrubs too (see
-// client/broizer.js), but the collector never trusts that it did: every
+// client/t.js), but the daemon never trusts that it did: every
 // string that reaches disk goes through scrubValue() first.
 
 export const REDACTED = '[REDACTED]';
@@ -59,10 +59,6 @@ export function scrubString(s) {
   let out = scrubUrls(s);
   for (const [re, rep] of PATTERNS) out = out.replace(re, rep);
   return out;
-}
-
-export function scrubUrl(u) {
-  return scrubString(u);
 }
 
 const SECRET_KEY = /^(?:authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|id_token|api_key|apikey|x-api-key|client_secret)$/i;

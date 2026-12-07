@@ -1,0 +1,58 @@
+// Which project does a page belong to? Pure: the caller supplies the
+// registered projects and, for localhost pages, the working directory of the
+// process listening on that port (see src/sys/ports.js).
+//   1. an origin listed in a project's .broizer.json ("origins")
+//   2. a localhost origin served by a process whose cwd is inside a project
+//      (the deepest matching project wins), unless that project is strict
+//   3. otherwise null: the inbox, which any agent can claim from
+import path from 'node:path';
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
+
+export function normalizeOrigin(o) {
+  try {
+    const u = new URL(o);
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = LOOPBACK.has(u.hostname) ? 'localhost' : u.hostname;
+    return `${u.protocol}//${host}${u.port ? ':' + u.port : ''}`;
+  } catch {
+    return null;
+  }
+}
+
+export const isLoopbackOrigin = (o) => {
+  try { return LOOPBACK.has(new URL(o).hostname); } catch { return false; }
+};
+
+export const portOf = (o) => {
+  try { const u = new URL(o); return Number(u.port || (u.protocol === 'https:' ? 443 : 80)); } catch { return null; }
+};
+
+// "origin + path" identifies a page for pins (query and hash ignored).
+export const pageKey = (url) => {
+  try { const u = new URL(url); return normalizeOrigin(u.origin) + u.pathname; } catch { return null; }
+};
+
+const inside = (dir, root) => dir === root || dir.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+
+// projects: [{ root, origins: [normalized], strictOrigins? }], cwd: string|null
+export function routeOrigin(projects, origin, cwd = null) {
+  const norm = normalizeOrigin(origin);
+  if (!norm) return null;
+  const listed = projects.find((p) => (p.origins || []).includes(norm));
+  if (listed) return listed.root;
+  if (!isLoopbackOrigin(origin) || !cwd) return null;
+  const best = projects
+    .filter((p) => inside(cwd, p.root))
+    .sort((a, b) => b.root.length - a.root.length)[0];
+  return best && !best.strictOrigins ? best.root : null;
+}
+
+// Registering a project: merge with what we knew, keep known origins when the
+// new registration lists none.
+export function registerProject(projects, { root, name, origins = [], strictOrigins = false }, at) {
+  const prev = projects.find((p) => p.root === root);
+  const norm = [...new Set((origins || []).map(normalizeOrigin).filter(Boolean))];
+  const next = { root, name: name || path.basename(root), origins: norm.length ? norm : prev?.origins || [], strictOrigins: !!strictOrigins, seen_at: at };
+  return [...projects.filter((p) => p.root !== root), next];
+}

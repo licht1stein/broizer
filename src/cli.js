@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as P from './paths.js';
+import { planInit } from './core/init.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, 'cli.js');
@@ -133,41 +134,15 @@ function writeJson(file, obj) {
 
 export function initProject(root, { hooks = true, origins = [], useGlobal = onPath('broizer') } = {}) {
   const cmd = useGlobal ? ['broizer'] : [process.execPath, CLI];
-  const written = [];
-  const mcpFile = path.join(root, '.mcp.json');
-  const mcp = readJson(mcpFile);
-  mcp.mcpServers = { ...(mcp.mcpServers || {}), broizer: { command: cmd[0], args: [...cmd.slice(1), 'mcp'] } };
-  writeJson(mcpFile, mcp);
-  written.push('.mcp.json');
-  if (hooks) {
-    const sFile = path.join(root, '.claude', 'settings.local.json');
-    const s = readJson(sFile);
-    s.hooks = s.hooks || {};
-    const hookCmd = (sub) => [...cmd, 'hook', sub].map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(' ');
-    const put = (event, entry) => {
-      const list = (s.hooks[event] || []).filter((g) => !(g.hooks || []).some((h) => String(h.command || '').includes('hook wake') || String(h.command || '').includes('hook prompt')));
-      s.hooks[event] = [...list, entry];
-    };
-    const wake = { hooks: [{ type: 'command', command: hookCmd('wake'), asyncRewake: true, timeout: 86400 }] };
-    put('SessionStart', wake);
-    put('Stop', wake);
-    put('UserPromptSubmit', { hooks: [{ type: 'command', command: hookCmd('prompt'), timeout: 5 }] });
-    writeJson(sFile, s);
-    written.push('.claude/settings.local.json');
+  const readText = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
+  const existing = { mcp: readJson(path.join(root, '.mcp.json')), settings: readJson(path.join(root, '.claude', 'settings.local.json')), config: readJson(path.join(root, '.broizer.json')), gitignore: readText('.gitignore') };
+  const plan = planInit({ existing, cmd, hooks, origins });
+  for (const w of plan) {
+    const file = path.join(root, w.file);
+    if (w.json) writeJson(file, w.json);
+    else fs.writeFileSync(file, w.text);
   }
-  if (origins.length) {
-    const f = path.join(root, '.broizer.json');
-    const cfg = readJson(f);
-    cfg.origins = [...new Set([...(cfg.origins || []), ...origins])];
-    writeJson(f, cfg);
-    written.push('.broizer.json');
-  }
-  const gi = path.join(root, '.gitignore');
-  if (fs.existsSync(gi) && !/^\.feedback\/?$/m.test(fs.readFileSync(gi, 'utf8'))) {
-    fs.appendFileSync(gi, (fs.readFileSync(gi, 'utf8').endsWith('\n') ? '' : '\n') + '.feedback/\n');
-    written.push('.gitignore');
-  }
-  return { written, cmd };
+  return { written: plan.map((w) => w.file), cmd };
 }
 
 function cmdInit(args) {
@@ -219,7 +194,7 @@ async function installBrowser(dry) {
       if (r.status !== 0) throw new Error('npm install playwright-core failed');
     }
   }
-  const { findChrome } = await import('./browser.js');
+  const { findChrome } = await import('./browser/session.js');
   const chrome = findChrome();
   if (chrome) row('browser', `${green('✓')} using ${chrome}`);
   else {

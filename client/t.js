@@ -113,18 +113,19 @@
   if (ds.enabled === 'false') return;
   var src = script && script.src ? script.src : '';
   var base = G.base || '';
+  // The key (install key from the bookmarklet, or a per-session token in
+  // Playwright pages) travels in a header only: never in a URL, where the page
+  // could read it back from performance.getEntries().
   var key = G.k || ds.key || '';
   try {
     if (!base) base = src ? new URL(src).origin : 'http://127.0.0.1:7717';
-    if (!key && src) key = new URL(src).searchParams.get('k') || '';
   } catch (e) { base = base || 'http://127.0.0.1:7717'; }
-  // The key lets non-localhost pages write; don't leave it lying in the DOM.
-  if (script && key && script.parentNode) script.parentNode.removeChild(script);
+  if (script && key && script.parentNode) { script.removeAttribute('data-key'); script.parentNode.removeChild(script); }
   var SESSION = G.session || '';
   var capture = String(G.capture || ds.capture || 'pins,console,errors,network').split(',').map(function (s) { return s.trim(); });
   var has = function (k) { return capture.indexOf(k) >= 0; };
   var levels = String(ds.consoleLevels || 'log,info,warn,error').split(',');
-  var withK = function (u) { return key ? u + (u.indexOf('?') >= 0 ? '&' : '?') + 'k=' + encodeURIComponent(key) : u; };
+  var keyHeaders = function (h) { h = h || {}; if (key) h['x-broizer-key'] = key; return h; };
 
   var tab;
   try { tab = sessionStorage.getItem('broizer:tab'); } catch (e) {}
@@ -148,7 +149,7 @@
   function api(method, path, body) {
     if (!origFetch) return Promise.reject(new Error('no fetch'));
     busy = true;
-    var p = origFetch(withK(base + path), body === undefined ? { credentials: 'omit' } : { method: method, credentials: 'omit', keepalive: JSON.stringify(body).length < 60000, headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(body) });
+    var p = origFetch(base + path, body === undefined ? { credentials: 'omit', headers: keyHeaders() } : { method: method, credentials: 'omit', keepalive: JSON.stringify(body).length < 60000, headers: keyHeaders({ 'content-type': 'text/plain;charset=UTF-8' }), body: JSON.stringify(body) });
     busy = false;
     return p.then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); });
   }
@@ -177,8 +178,11 @@
     var batch = queue.splice(0, 100);
     var body = { events: batch, dropped: dropped };
     dropped = 0;
-    if (beacon && navigator.sendBeacon) {
-      try { if (navigator.sendBeacon(withK(base + '/events'), new Blob([JSON.stringify(body)], { type: 'text/plain;charset=UTF-8' }))) return Promise.resolve({}); } catch (e) {}
+    if (beacon && key) {
+      // sendBeacon can't carry the key header; keepalive fetch survives pagehide too
+      try { origFetch(base + '/events', { method: 'POST', credentials: 'omit', keepalive: true, headers: keyHeaders({ 'content-type': 'text/plain;charset=UTF-8' }), body: JSON.stringify(body) }).catch(function () {}); return Promise.resolve({}); } catch (e) {}
+    } else if (beacon && navigator.sendBeacon) {
+      try { if (navigator.sendBeacon(base + '/events', new Blob([JSON.stringify(body)], { type: 'text/plain;charset=UTF-8' }))) return Promise.resolve({}); } catch (e) {}
     }
     return api('POST', '/events', body).then(function (r) { if (queue.length) flush().catch(function () {}); return r; }, function (e) {
       var pins = batch.filter(function (x) { return x.type === 'pin'; });
@@ -337,7 +341,13 @@
   }
   function connectLive() {
     if (!window.EventSource) return;
-    es = new EventSource(withK(base + '/live?tab=' + encodeURIComponent(tab)));
+    // EventSource can't send headers: trade the key for a ticket bound to this
+    // origin and tab (useless to anyone else, so fine in a URL).
+    if (key && !G.ticket) {
+      api('POST', '/ticket', { tab: tab }).then(function (r) { G.ticket = r.ticket; connectLive(); }, function () { setConn(false); setTimeout(connectLive, 5000); });
+      return;
+    }
+    es = new EventSource(base + '/live?tab=' + encodeURIComponent(tab) + (G.ticket ? '&ticket=' + encodeURIComponent(G.ticket) : ''));
     es.onopen = function () { setConn(true); registerTab(); loadPins(); };
     es.onerror = function () { setConn(false); };
     es.onmessage = function (m) {
@@ -844,6 +854,7 @@
   function upsert(p, event) {
     if (!p) return;
     var prev = pins[p.id];
+    if (prev && (prev.rev || 0) > (p.rev || 0)) return; // an older copy arriving late
     pins[p.id] = p;
     if (event === 'created' && (!prev)) ui.seen[p.id] = ui.openId === p.id ? (p.thread || []).length : 0;
     if (prev && prev.status !== p.status && p.status === 'claimed' && event !== 'load') toast(p.claimed_by + ' picked up #' + p.number);

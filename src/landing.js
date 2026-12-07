@@ -2,8 +2,9 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function bookmarklet(base, secret) {
-  const src = `${base}/t.js?k=${encodeURIComponent(secret)}`;
-  return `javascript:(function(){if(window.__broizer)return;var s=document.createElement('script');s.src=${JSON.stringify(src)};s.setAttribute('data-broizer','');document.documentElement.appendChild(s)})()`;
+  // The key rides in a data attribute that t.js removes at once, never in the
+  // script URL (pages can list the URLs they loaded).
+  return `javascript:(function(){if(window.__broizer)return;var s=document.createElement('script');s.src=${JSON.stringify(base + '/t.js')};s.setAttribute('data-broizer','');s.setAttribute('data-key',${JSON.stringify(secret)});document.documentElement.appendChild(s)})()`;
 }
 
 export function landingPage({ base, secret, version, projects, agents, pins, sessions }) {
