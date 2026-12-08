@@ -220,6 +220,13 @@ export function diff(prevText, nextText, { maxCells = 4e6 } = {}) {
 
 // ----------------------------------------------------------------- format
 
+// Chrome's "Failed to load resource: ... 404" names no resource; the console
+// message's source location is the resource, so add it.
+export function errorLine(l) {
+  const text = String(l.text).split('\n')[0].slice(0, 300);
+  return l.source && /^Failed to load resource/.test(text) && !text.includes(l.source) ? `${text} (${l.source})` : text;
+}
+
 export function formatPage({ url, title, notes = [], snapshot, comments = [], errors = [], tabs = [] }) {
   const out = ['### Page', `- URL: ${url}`, `- Title: ${title}`];
   if (tabs.length > 1) out.push(`- Tabs: ${tabs.map((t) => `${t.current ? '*' : ''}[${t.index}] ${clip(t.title || t.url, 40)}`).join(' · ')}`);
@@ -231,7 +238,7 @@ export function formatPage({ url, title, notes = [], snapshot, comments = [], er
   }
   if (errors.length) {
     out.push(`### New errors and warnings (${errors.length})`);
-    for (const l of errors.slice(-10)) out.push(`- [${l.level || l.type}] ${String(l.text).split('\n')[0].slice(0, 300)}`);
+    for (const l of errors.slice(-10)) out.push(`- [${l.level || l.type}] ${errorLine(l)}`);
   }
   return out.join('\n');
 }

@@ -97,3 +97,13 @@ test('textView budgets and greps text', () => {
   assert.match(S.textView(raw, { max: 100 }), /more chars; use grep/);
   assert.match(S.textView(raw, { grep: 'zzz' }), /matched none/);
 });
+
+test('formatPage names the resource behind "Failed to load resource"', () => {
+  const out = S.formatPage({ url: 'http://localhost:5173/', snapshot: '', errors: [
+    { type: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 404 (Not Found)', source: 'http://localhost:5173/favicon.ico' },
+    { type: 'console', level: 'error', text: 'Saving failed', source: 'http://localhost:5173/app.js' },
+  ] });
+  assert.match(out, /404 \(Not Found\) \(http:\/\/localhost:5173\/favicon\.ico\)/);
+  assert.match(out, /- \[error\] Saving failed\n?/);
+  assert.doesNotMatch(out, /Saving failed \(/, 'other messages keep their text');
+});

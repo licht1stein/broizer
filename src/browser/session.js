@@ -114,7 +114,7 @@ export class Browsers {
       s.logs.push({ at: new Date().toISOString(), url: scrubString(page.url()), ...e, text: scrubString(String(e.text ?? '')).slice(0, 4000) });
       if (s.logs.length > 2000) { s.logs.splice(0, 1000); s.logCursor = Math.max(0, s.logCursor - 1000); s.viewCursor = Math.max(0, s.viewCursor - 1000); }
     };
-    page.on('console', (m) => log({ type: 'console', level: m.type(), text: m.text() }));
+    page.on('console', (m) => log({ type: 'console', level: m.type(), text: m.text(), source: scrubString(m.location()?.url || '') }));
     page.on('pageerror', (e) => log({ type: 'error', text: String(e.stack || e.message) }));
     page.on('dialog', (d) => {
       const pol = s.callDialog || s.dialog;
