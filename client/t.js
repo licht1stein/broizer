@@ -919,8 +919,14 @@
 
   // --------------------------------------------- driving: strip + cursor
   var dstate = { agent: '', action: null, paused: false, live: control };
+  var fxTimer = 0;
+  function fxHide(ms) { clearTimeout(fxTimer); fxTimer = setTimeout(function () { E.acur.style.opacity = '0'; E.aring.style.opacity = '0'; }, ms); }
   function drive(st) {
+    var wasActing = !!dstate.action;
     for (var k in st) dstate[k] = st[k];
+    // The action is over (and the page may have changed under the cursor):
+    // don't leave the agent cursor pointing at where the element used to be.
+    if (wasActing && !dstate.action) fxHide(700);
     var showIt = !!(SESSION || dstate.live);
     E.strip.classList.toggle('show', showIt);
     E.strip.classList.toggle('paused', !!dstate.paused);
@@ -942,7 +948,6 @@
   });
   state.drive = drive;
 
-  var fxTimer = 0;
   function fx(a) {
     var cx = a.x + a.width / 2, cy = a.y + a.height / 2;
     E.acur.style.opacity = '1';
@@ -951,8 +956,7 @@
     boxTo(E.aring, { left: a.x - 3, top: a.y - 3, width: a.width + 6, height: a.height + 6 });
     E.aring.style.opacity = '1';
     if (a.label === 'click') setTimeout(function () { var r = el('div', 'ripple'); r.style.left = cx + 'px'; r.style.top = cy + 'px'; E.ui.appendChild(r); setTimeout(function () { r.remove(); }, 700); }, 400);
-    clearTimeout(fxTimer);
-    fxTimer = setTimeout(function () { E.acur.style.opacity = '0'; E.aring.style.opacity = '0'; }, 2600);
+    fxHide(2600);
   }
   state.fx = fx;
   drive({});
@@ -1069,6 +1073,7 @@
     panel: togglePanel,
     open: function (id) { jump(pins[id]); },
     control: function (on) { if (E.bd && !!on !== control) E.bd.click(); return control; },
+    agentCursor: function () { return E.acur.style.opacity === '1'; },
     pins: function () { return Object.keys(pins).map(function (id) { var p = pins[id]; return { id: id, number: p.number, status: p.status, claimed_by: p.claimed_by, thread: (p.thread || []).length }; }); }
   };
 

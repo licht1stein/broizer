@@ -162,3 +162,12 @@ test('browser: the agent can click what sits under its own "is driving" strip', 
   assert.match(r.text, /Clicked under/);
   assert.ok(Date.now() - t0 < 3500, 'no wait for the covered element');
 });
+
+test('browser: the agent cursor leaves soon after the action ends (the page may have changed under it)', { skip, timeout: 60000 }, async (t) => {
+  const { b, origin } = await setup(t);
+  await b('goto', { url: origin + '/lab.html' });
+  const probe = (end) => `async () => { const B = window.__broizer; B.drive({ action: 'click' }); B.fx({ x: 20, y: 20, width: 40, height: 20, label: 'click' });
+    ${end ? "B.drive({ action: null });" : ''} await new Promise((r) => setTimeout(r, 1000)); return B.ui.agentCursor(); }`;
+  assert.match((await b('eval', { code: probe(false) })).text, /true/, 'still pointing while the action runs');
+  assert.match((await b('eval', { code: probe(true) })).text, /false/, 'gone 0.7 s after the action ended');
+});
