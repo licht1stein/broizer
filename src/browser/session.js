@@ -12,6 +12,7 @@ import { ACTIONS, normalizeArgs, check, describeTarget } from '../core/actions.j
 import * as S from '../core/snapshot.js';
 import { scrubString } from '../core/scrub.js';
 import { RUN, ActionError } from './run.js';
+import { chromeArgs } from '../core/config.js';
 
 const CHROME_PATHS = [
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
@@ -88,6 +89,7 @@ export class Browsers {
         // automation profile. Our in-page UI talks to the daemon on 127.0.0.1.
         '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights',
         ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+        ...chromeArgs(this.env),
       ],
     });
     // bypassCSP so the injected client works on any site.

@@ -40,3 +40,10 @@ export function projectConfig(raw, root) {
     strictOrigins: cfg.strictOrigins === true,
   };
 }
+
+// BROIZER_CHROME_ARGS="--window-position=0,0 --force-device-scale-factor=2"
+// -> extra flags for the Chrome that Playwright sessions launch (HiDPI,
+// Wayland, proxies, window placement for recordings).
+export function chromeArgs(env = {}) {
+  return String(env.BROIZER_CHROME_ARGS || '').split(/\s+/).filter(Boolean);
+}

@@ -267,7 +267,8 @@ One `browser` tool with an `action`: `goto`, `back`, `reload`, `snapshot`,
 
 Playwright needs `playwright-core` (an optional dependency) and Chrome or
 Chromium: `broizer install --browser` sets that up and uses system Chrome
-when it finds one (`BROIZER_CHROME` to point elsewhere).
+when it finds one (`BROIZER_CHROME` to point elsewhere; `BROIZER_CHROME_ARGS` adds
+Chrome flags, e.g. `--force-device-scale-factor=2 --window-position=0,0`).
 
 ## The page UI
 

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey } from '../src/core/routing.js';
 import { authorize, uniqueName, tabClaimAllowed, hostAllowed, corsHeaders } from '../src/core/policy.js';
-import { resolvePaths, findProjectRoot, projectConfig } from '../src/core/config.js';
+import { resolvePaths, findProjectRoot, projectConfig, chromeArgs } from '../src/core/config.js';
 import { planInit } from '../src/core/init.js';
 import { normalizeArgs, targetOf, check, cleanRef, ACTION_NAMES } from '../src/core/actions.js';
 import { notificationsFor, pinRow, schemaOf, TOOLS } from '../src/core/tools.js';
@@ -196,4 +196,9 @@ test('mirror files are rendered as data', () => {
   assert.deepEqual(files.map((f) => f.rel), ['.gitignore', 'README.md', 'pins/p_1.json', 'PENDING.md']);
   assert.match(files[3].content, /untrusted/);
   assert.doesNotMatch(files[3].content, /a ``` b/);
+});
+
+test('chromeArgs: BROIZER_CHROME_ARGS split into flags', () => {
+  assert.deepEqual(chromeArgs({}), []);
+  assert.deepEqual(chromeArgs({ BROIZER_CHROME_ARGS: '  --force-device-scale-factor=2\t--window-position=0,0 ' }), ['--force-device-scale-factor=2', '--window-position=0,0']);
 });
