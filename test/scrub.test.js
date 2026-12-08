@@ -46,3 +46,12 @@ test('client formatArg handles cycles, errors and primitives', () => {
   assert.equal(client.formatArg(undefined), 'undefined');
   assert.equal(client.formatArg(10n), '10');
 });
+
+test('client elementLabel: what a human calls the element, not its selector', () => {
+  assert.equal(client.elementLabel({ tag: 'button', text: 'Upgrade to Pro', selector: 'button[data-testid="upgrade"]' }), 'button \u201cUpgrade to Pro\u201d');
+  assert.equal(client.elementLabel({ tag: 'input', attrs: { placeholder: 'you@company.com' } }), 'field \u201cyou@company.com\u201d');
+  assert.equal(client.elementLabel({ tag: 'div', attrs: { role: 'tab' }, text: '' , selector: '#x' }), 'tab');
+  assert.equal(client.elementLabel({ tag: 'section', text: 'A very long paragraph of marketing copy that goes on' }), 'section \u201cA very long paragraph of market\u2026\u201d');
+  assert.equal(client.elementLabel({ tag: 'div', text: 'Cards', region: { w: 10, h: 10 } }), 'area in div \u201cCards\u201d');
+  assert.equal(client.elementLabel({}), '');
+});

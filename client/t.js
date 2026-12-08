@@ -93,7 +93,20 @@
     }
   }
 
-  var helpers = { version: VERSION, scrubString: scrubString, formatArg: formatArg, cap: cap };
+  // What a human calls the element a comment is on: 'button “Upgrade to Pro”',
+  // not 'button[data-testid="upgrade"]' (the selector stays in the tooltip).
+  var KIND = { a: 'link', button: 'button', input: 'field', textarea: 'field', select: 'menu', img: 'image', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', p: 'text', li: 'item', label: 'label', nav: 'menu', svg: 'icon' };
+  function elementLabel(d) {
+    d = d || {};
+    var tag = String(d.tag || '').toLowerCase(), a = d.attrs || {};
+    var kind = KIND[tag] || (a.role ? String(a.role) : tag);
+    var t = String(d.text || a['aria-label'] || a.placeholder || a.alt || a.name || '').replace(/\s+/g, ' ').trim();
+    if (t.length > 32) t = t.slice(0, 31).trim() + '\u2026';
+    var base = t ? (kind ? kind + ' ' : '') + '\u201c' + t + '\u201d' : (kind || d.selector || '');
+    return d.region ? 'area in ' + base : base;
+  }
+
+  var helpers = { version: VERSION, scrubString: scrubString, formatArg: formatArg, cap: cap, elementLabel: elementLabel };
 
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     if (typeof module === 'object' && module.exports) module.exports = helpers;
@@ -454,7 +467,7 @@
     '.acur svg{width:22px;height:22px}.acur .tag{position:absolute;left:16px;top:18px;padding:2px 8px;border-radius:999px;background:#7c5cff;color:#fff;font-size:11px;font-weight:600;white-space:nowrap}',
     '.aring{position:fixed;border:2px solid #7c5cff;border-radius:6px;box-shadow:0 0 0 4px rgba(124,92,255,.18);pointer-events:none;opacity:0;transition:all .3s ease}',
     '.ripple{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:rgba(124,92,255,.5);pointer-events:none;animation:rip .6s ease-out forwards}',
-    '.toast{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:#17171c;color:#fff;box-shadow:var(--shadow);animation:up .25s ease;pointer-events:none}',
+    '.toast{position:fixed;z-index:3;left:50%;bottom:72px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:#17171c;color:#fff;box-shadow:var(--shadow);animation:up .25s ease;pointer-events:none}',
     '@keyframes drop{0%{transform:scale(.2) rotate(-20deg);opacity:0}100%{transform:none;opacity:1}}',
     '@keyframes pop{0%{transform:scale(.94) translateY(4px);opacity:0}100%{transform:none;opacity:1}}',
     '@keyframes up{0%{transform:translate(-50%,10px);opacity:0}100%{transform:translate(-50%,0);opacity:1}}',
@@ -529,7 +542,13 @@
   function setCommenting(on) {
     ui.commenting = on;
     E.bc.classList.toggle('on', on);
-    if (on) { document.documentElement.setAttribute('data-broizer-commenting', ''); if (!curStyle.isConnected) (document.head || document.documentElement).appendChild(curStyle); }
+    if (on) {
+      document.documentElement.setAttribute('data-broizer-commenting', '');
+      if (!curStyle.isConnected) (document.head || document.documentElement).appendChild(curStyle);
+      // Pressing C with the pointer already on the target: outline it now, not on the next move.
+      var t0 = lastPt && under(lastPt.x, lastPt.y);
+      if (t0 && t0 !== document.body && !ours(t0)) boxTo(E.hover, t0.getBoundingClientRect());
+    }
     else { document.documentElement.removeAttribute('data-broizer-commenting'); E.hover.style.display = 'none'; }
   }
   function under(x, y) {
@@ -542,7 +561,9 @@
   function boxTo(node, r) { node.style.display = 'block'; node.style.left = r.left + 'px'; node.style.top = r.top + 'px'; node.style.width = r.width + 'px'; node.style.height = r.height + 'px'; }
 
   var down = null;
+  var lastPt = null;
   document.addEventListener('pointermove', function (e) {
+    lastPt = { x: e.clientX, y: e.clientY };
     if (!ui.commenting || ours(e.target)) return;
     if (down) {
       var dx = e.clientX - down.x, dy = e.clientY - down.y;
@@ -719,7 +740,11 @@
     var b = el('div', 'bubble');
     var hd = el('div', 'bh');
     var title = el('div', 't', id === '__draft' ? 'New comment ' : '#' + p.number + ' ');
-    title.appendChild(el('span', '', p.selector || (p.anchor && p.anchor.selector) || ''));
+    var sel = p.selector || (p.anchor && p.anchor.selector) || '';
+    var info = id === '__draft' && ui.els.__draft ? describe(ui.els.__draft) : p;
+    var lab = el('span', '', elementLabel({ tag: info.tag, attrs: info.attrs, text: info.text, selector: sel, region: p.region }) || sel);
+    lab.title = sel;
+    title.appendChild(lab);
     hd.appendChild(title);
     if (id !== '__draft') {
       var rb = el('button', 'ib ok');
