@@ -152,3 +152,13 @@ test('browser: fill submit:true submits from a select, checkbox or file input to
   const sub = await b('fill', { fields: [{ label: 'Email', value: 'bob@example.com' }, { label: 'I agree', value: true }, { label: 'Plan', value: 'pro' }], submit: true });
   assert.match(sub.text, /Signed up bob@example.com on pro \(terms ok\)/);
 });
+
+test('browser: the agent can click what sits under its own "is driving" strip', { skip, timeout: 60000 }, async (t) => {
+  const { b, origin } = await setup(t);
+  await b('goto', { url: origin + '/lab.html' });
+  await b('eval', { code: `() => { const n = document.createElement('button'); n.textContent = 'Under the strip'; n.onclick = () => (n.textContent = 'Clicked under'); n.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);width:420px;height:30px;z-index:10'; document.body.appendChild(n); }` });
+  const t0 = Date.now();
+  const r = await b('click', { text: 'Under the strip', timeout: 4 });
+  assert.match(r.text, /Clicked under/);
+  assert.ok(Date.now() - t0 < 3500, 'no wait for the covered element');
+});

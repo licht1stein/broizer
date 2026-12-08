@@ -302,7 +302,7 @@ export class Browsers {
     s.context.on('page', onPage);
     s.dialogs = [];
     s.callDialog = a.dialog || a.prompt_text !== undefined ? { accept: a.dialog !== 'dismiss', prompt_text: a.prompt_text } : null;
-    if (spec.mutates) this.fxDrive(s, { action, label: spec.label || action });
+    if (spec.mutates) await this.fxDrive(s, { action, label: spec.label || action });
     const self = this;
     const rctx = {
       session: s,

@@ -459,6 +459,7 @@
     '.empty{padding:30px 16px;text-align:center;color:var(--muted)}',
     /* drive strip + agent cursor */
     '.strip{position:fixed;top:10px;left:50%;transform:translate(-50%,-140%);visibility:hidden;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-radius:12px;background:#17171c;color:#f2f2f5;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .35s cubic-bezier(.2,.9,.3,1.1),visibility 0s .35s;pointer-events:auto;font-weight:500;white-space:nowrap}',
+    '.ui.acting,.ui.acting *{pointer-events:none!important}',
     '.strip.show{transform:translate(-50%,0);visibility:visible;transition:transform .35s cubic-bezier(.2,.9,.3,1.1)}.strip .pulse{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 0 0 rgba(52,211,153,.6);animation:pulse 1.6s infinite}',
     '.strip.paused .pulse{background:#f59e0b;animation:none}.strip .what{color:#a1a1aa;max-width:38vw;overflow:hidden;text-overflow:ellipsis}',
     '.strip button{height:28px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.12);font-weight:600}.strip button:hover{background:rgba(255,255,255,.2)}.strip button.stop{background:#ef4444;color:#fff}.strip button.stop:hover{background:#dc2626}',
@@ -924,6 +925,9 @@
     E.strip.classList.toggle('show', showIt);
     E.strip.classList.toggle('paused', !!dstate.paused);
     E.strip.classList.toggle('busy', !!dstate.action && !dstate.paused);
+    // While the agent acts, our strip, toolbar and pins must not take its clicks
+    // (Playwright would wait 15 s for an element covered by the strip).
+    E.ui.classList.toggle('acting', !!dstate.action && !dstate.paused);
     var who = dstate.agent || (agentsOnline[0] || 'Agent');
     E.who.textContent = dstate.paused ? 'Stopped' : SESSION ? who + ' is driving' : 'Agents may drive this tab';
     E.what.textContent = dstate.paused ? 'the agent will ask before continuing' : dstate.action ? (dstate.label || dstate.action) + '…' : '';
