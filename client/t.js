@@ -2,7 +2,8 @@
  *  "agent is driving" strip and agent cursor. One dependency-free file, served
  *  by the local daemon:  <script src="http://127.0.0.1:7717/t.js"></script>
  *  (or the bookmarklet on any site). It does nothing unless a page loads it.
- *  Press C (or the comment button), click or drag anywhere, write, Cmd/Ctrl+Enter.
+ *  Press C (or the comment button), click or drag anywhere (as many times as you
+ *  like: each drops a draft pin), write, then Send or Cmd/Ctrl+Enter.
  *  data-* options on the script tag: data-capture ("pins,console,errors,network"),
  *  data-console-levels, data-ui="false", data-hotkey="false", data-enabled="false".
  */
@@ -393,6 +394,8 @@
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg>',
     undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
     cursor: '<svg viewBox="0 0 24 24"><path d="M4 2.5l15 8.2-6.6 1.6-3 6.6z" fill="currentColor" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>'
   };
 
@@ -404,12 +407,28 @@
     '@media (prefers-color-scheme:dark){.ui,.layer{--bg:#1c1c22;--bg2:#26262e;--fg:#f2f2f5;--muted:#9d9dab;--line:rgba(255,255,255,.10);--shadow:0 12px 34px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.35)}}',
     'button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}',
     'svg{width:18px;height:18px;display:block}',
-    /* toolbar */
-    '.tb{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:2px;padding:5px;border-radius:14px;background:var(--bg);box-shadow:var(--shadow);border:1px solid var(--line);animation:up .35s cubic-bezier(.2,.9,.3,1.2)}',
-    '.tb button{height:34px;min-width:34px;padding:0 9px;border-radius:10px;display:flex;align-items:center;gap:6px;color:var(--muted);transition:background .15s,color .15s}',
+    /* control cluster: top right; collapses into a "broizer" pill */
+    '.cl{position:fixed;top:12px;right:12px;z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:calc(100vw - 24px);animation:down .35s cubic-bezier(.2,.9,.3,1.2)}',
+    '.tb{display:flex;align-items:center;gap:2px;padding:4px;border-radius:14px;background:var(--bg);box-shadow:var(--shadow);border:1px solid var(--line);pointer-events:auto}',
+    '.tb button{height:32px;min-width:32px;padding:0 9px;border-radius:10px;display:flex;align-items:center;gap:6px;color:var(--muted);transition:background .15s,color .15s}',
     '.tb button:hover{background:var(--bg2);color:var(--fg)}.tb button.on{background:var(--accent);color:#fff}',
     '.tb .sep{width:1px;height:20px;background:var(--line);margin:0 4px}',
     '.tb .count{font-weight:600;font-variant-numeric:tabular-nums}',
+    '.tools{display:flex;align-items:center;gap:2px}.cl.collapsed .tools{display:none}',
+    '.tb button.pill{padding:0 8px 0 9px;gap:7px;color:var(--fg);font-weight:700;letter-spacing:.01em}.tb button.pill svg{width:14px;height:14px;color:var(--muted);transition:transform .2s}.cl.collapsed .pill svg{transform:rotate(180deg)}',
+    '.cl.collapsed.cm .tb button.pill{background:var(--accent);color:#fff}.cl.collapsed.cm .pill svg{color:#fff}',
+    '.bdg{display:none;min-width:16px;height:16px;padding:0 4px;border-radius:8px;font-size:10px;font-weight:700;line-height:16px;text-align:center;color:#fff}.bdg.open{background:var(--accent)}.bdg.dr{background:var(--amber)}',
+    '.cl.collapsed .bdg.show{display:inline-block}',
+    '.agd{display:none;width:7px;height:7px;border-radius:50%;background:#34d399;animation:pulse 1.6s infinite}.cl.collapsed.drv .agd{display:block}.cl.paused .agd{background:var(--amber);animation:none}',
+    '.minis{display:none;align-items:center;gap:4px;margin-left:2px}.cl.collapsed .minis{display:flex}',
+    '.tb button.mini{height:26px;min-width:0;padding:0 10px;border-radius:8px;font-size:12px;font-weight:600;display:none}',
+    '.tb button.mini.stop{background:#ef4444;color:#fff}.tb button.mini.stop:hover{background:#dc2626;color:#fff}.tb button.mini.stop.resume{background:var(--bg2);color:var(--fg)}',
+    '.tb button.mini.send{background:var(--accent);color:#fff}.tb button.mini.send:hover{background:var(--accent2);color:#fff}',
+    '.cl.drv .tb button.mini.stop,.cl.hasdrafts .tb button.mini.send{display:block}',
+    '.db{display:none;align-items:center;gap:6px;padding:4px 4px 4px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:auto;font-weight:500;max-width:100%}',
+    '.cl:not(.collapsed) .db.show{display:flex;animation:fade .2s ease}.db .t{color:var(--muted);margin-right:4px}.db .t b{color:var(--fg)}',
+    '.db button{height:28px;padding:0 10px;border-radius:8px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px}.db button:hover{background:var(--bg2);color:var(--fg)}',
+    '.db button.ds{background:var(--accent);color:#fff}.db button.ds:hover{background:var(--accent2);color:#fff}.db button.ds .kbd{background:rgba(255,255,255,.22);color:#fff}.db button.dd.danger{background:#ef4444;color:#fff}',
     '.kbd{font:11px ui-monospace,Menlo,monospace;padding:1px 5px;border-radius:5px;background:var(--bg2);color:var(--muted)}.on .kbd{background:rgba(255,255,255,.22);color:#fff}',
     '.presence{display:flex;align-items:center;padding:0 6px 0 4px}.presence .av{width:24px;height:24px;font-size:10px;margin-left:-6px;border:2px solid var(--bg)}.presence .av:first-child{margin-left:0}',
     '.dot{width:7px;height:7px;border-radius:50%;background:#a1a1aa;margin:0 6px}.dot.live{background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.18)}',
@@ -421,7 +440,7 @@
     '.pin:hover{box-shadow:0 6px 18px rgba(17,17,26,.35)}',
     '.pin.claimed{background:var(--amber)}.pin.claimed::after{content:"";position:absolute;inset:-6px;border-radius:inherit;border:2px solid var(--amber);opacity:.6;animation:ring 1.6s ease-out infinite}',
     '.pin.resolved{background:var(--green);opacity:.55}.pin.active{box-shadow:0 0 0 4px rgba(124,92,255,.35),0 6px 18px rgba(17,17,26,.35)}',
-    '.pin.draft{background:var(--accent2)}',
+    '.pin.draft{background:var(--bg);color:var(--accent);border:2px dashed var(--accent);box-shadow:0 4px 12px rgba(17,17,26,.18)}',
     '.region{position:fixed;left:0;top:0;border:2px dashed var(--accent);background:rgba(124,92,255,.08);border-radius:6px;pointer-events:none}',
     '.hover-box{position:fixed;display:none;border:2px solid var(--accent);border-radius:5px;background:rgba(124,92,255,.08);box-shadow:0 0 0 4px rgba(124,92,255,.12);pointer-events:none;transition:all .08s}',
     '.drag{position:fixed;display:none;border:1.5px solid var(--accent);background:rgba(124,92,255,.10);border-radius:6px;pointer-events:none}',
@@ -445,7 +464,7 @@
     '.preview{position:fixed;max-width:260px;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:none;animation:fade .15s ease}',
     '.preview b{display:block;font-size:12px;margin-bottom:2px}.preview .muted{color:var(--muted);font-size:12px}',
     /* panel */
-    '.panel{position:fixed;top:12px;right:12px;bottom:12px;width:340px;max-width:calc(100vw - 24px);background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;transform:translateX(calc(100% + 24px));transition:transform .3s cubic-bezier(.2,.9,.3,1);pointer-events:auto}',
+    '.panel{position:fixed;top:calc(var(--ch,44px) + 24px);right:12px;bottom:12px;width:340px;max-width:calc(100vw - 24px);background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;transform:translateX(calc(100% + 24px));transition:transform .3s cubic-bezier(.2,.9,.3,1);pointer-events:auto}',
     '.panel.open{transform:none}',
     '.ph{display:flex;align-items:center;gap:8px;padding:12px 10px 10px 16px}.ph h3{all:unset;flex:1;font-weight:700;font-size:15px}',
     '.seg{display:flex;margin:0 14px 8px;padding:3px;border-radius:10px;background:var(--bg2)}.seg button{flex:1;height:28px;border-radius:8px;color:var(--muted);font-weight:600}.seg button.on{background:var(--bg);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12)}',
@@ -458,19 +477,20 @@
     '.chip{display:inline-flex;align-items:center;gap:4px;padding:0 7px;height:18px;border-radius:999px;font-size:11px;font-weight:600;background:var(--bg2);color:var(--muted)}.chip.claimed{background:rgba(245,158,11,.16);color:#b45309}.chip.resolved{background:rgba(22,163,74,.14);color:var(--green)}',
     '.empty{padding:30px 16px;text-align:center;color:var(--muted)}',
     /* drive strip + agent cursor */
-    '.strip{position:fixed;top:10px;left:50%;transform:translate(-50%,-140%);visibility:hidden;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-radius:12px;background:#17171c;color:#f2f2f5;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .35s cubic-bezier(.2,.9,.3,1.1),visibility 0s .35s;pointer-events:auto;font-weight:500;white-space:nowrap}',
+    '.strip{display:none;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-radius:12px;background:#17171c;color:#f2f2f5;box-shadow:0 10px 30px rgba(0,0,0,.35);pointer-events:auto;font-weight:500;white-space:nowrap;max-width:100%}',
     '.ui.acting,.ui.acting *{pointer-events:none!important}',
-    '.strip.show{transform:translate(-50%,0);visibility:visible;transition:transform .35s cubic-bezier(.2,.9,.3,1.1)}.strip .pulse{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 0 0 rgba(52,211,153,.6);animation:pulse 1.6s infinite}',
-    '.strip.paused .pulse{background:#f59e0b;animation:none}.strip .what{color:#a1a1aa;max-width:38vw;overflow:hidden;text-overflow:ellipsis}',
+    '.cl:not(.collapsed) .strip.show{display:flex;animation:fade .25s ease}.strip .pulse{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 0 0 rgba(52,211,153,.6);animation:pulse 1.6s infinite}',
+    '.strip.paused .pulse{background:#f59e0b;animation:none}.strip .who{overflow:hidden;text-overflow:ellipsis}.strip .what{color:#a1a1aa;max-width:28vw;overflow:hidden;text-overflow:ellipsis}',
     '.strip button{height:28px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.12);font-weight:600}.strip button:hover{background:rgba(255,255,255,.2)}.strip button.stop{background:#ef4444;color:#fff}.strip button.stop:hover{background:#dc2626}',
     '.spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;animation:spin .7s linear infinite;display:none}.busy .spin{display:block}',
     '.acur{position:fixed;left:0;top:0;pointer-events:none;transition:transform .42s cubic-bezier(.3,.7,.2,1),opacity .3s;opacity:0;color:#7c5cff;filter:drop-shadow(0 2px 4px rgba(0,0,0,.3))}',
     '.acur svg{width:22px;height:22px}.acur .tag{position:absolute;left:16px;top:18px;padding:2px 8px;border-radius:999px;background:#7c5cff;color:#fff;font-size:11px;font-weight:600;white-space:nowrap}',
     '.aring{position:fixed;border:2px solid #7c5cff;border-radius:6px;box-shadow:0 0 0 4px rgba(124,92,255,.18);pointer-events:none;opacity:0;transition:all .3s ease}',
     '.ripple{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:rgba(124,92,255,.5);pointer-events:none;animation:rip .6s ease-out forwards}',
-    '.toast{position:fixed;z-index:3;left:50%;bottom:72px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:#17171c;color:#fff;box-shadow:var(--shadow);animation:up .25s ease;pointer-events:none}',
+    '.toast{position:fixed;z-index:3;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:#17171c;color:#fff;box-shadow:var(--shadow);animation:up .25s ease;pointer-events:none}',
     '@keyframes drop{0%{transform:scale(.2) rotate(-20deg);opacity:0}100%{transform:none;opacity:1}}',
     '@keyframes pop{0%{transform:scale(.94) translateY(4px);opacity:0}100%{transform:none;opacity:1}}',
+    '@keyframes down{0%{transform:translateY(-10px);opacity:0}100%{transform:none;opacity:1}}',
     '@keyframes up{0%{transform:translate(-50%,10px);opacity:0}100%{transform:translate(-50%,0);opacity:1}}',
     '@keyframes fade{0%{opacity:0;transform:translateY(3px)}100%{opacity:1;transform:none}}',
     '@keyframes ring{0%{transform:scale(.9);opacity:.7}100%{transform:scale(1.35);opacity:0}}',
@@ -481,23 +501,29 @@
   ].join('') + '</style>' +
     '<div class="ui">' +
     '<div class="layer"><div class="hover-box"></div><div class="drag"></div><div class="pins"></div></div>' +
-    '<div class="strip"><span class="pulse"></span><span class="who"></span><span class="what"></span><span class="spin"></span><button class="sbtn"></button></div>' +
     '<div class="aring"></div><div class="acur">' + ICON.cursor + '<span class="tag"></span></div>' +
     '<div class="panel"><div class="ph"><h3>Comments</h3><button class="ib pclose" title="Close">' + ICON.close + '</button></div>' +
     '<div class="seg"><button data-f="open" class="on">Open</button><button data-f="resolved">Resolved</button><button data-f="all">All</button></div><div class="list"></div></div>' +
-    '<div class="tb"><button class="bc" title="Comment (C)">' + ICON.comment + '<span class="kbd">C</span></button>' +
+    '<div class="cl"><div class="tb">' +
+    '<button class="pill" title="Collapse / expand broizer"><span class="dot" title="broizer daemon"></span><span class="pl">broizer</span><span class="agd" title="An agent is driving"></span><span class="bdg open" title="Open comments"></span><span class="bdg dr" title="Unsent drafts"></span>' + ICON.chev + '</button>' +
+    '<span class="minis"><button class="mini stop" title="Stop the agent"></button><button class="mini send"></button></span>' +
+    '<span class="tools"><span class="sep"></span><button class="bc" title="Comment (C)">' + ICON.comment + '<span class="kbd">C</span></button>' +
     '<button class="bl" title="All comments">' + ICON.list + '<span class="count">0</span></button><span class="sep"></span>' +
-    '<span class="dot" title="broizer daemon"></span><span class="presence"></span>' +
-    (SESSION ? '' : '<button class="bd" title="Let agents drive this tab">' + ICON.wheel + '</button>') + '</div>' +
+    '<span class="presence"></span>' +
+    (SESSION ? '' : '<button class="bd" title="Let agents drive this tab">' + ICON.wheel + '</button>') + '</span></div>' +
+    '<div class="strip"><span class="pulse"></span><span class="who"></span><span class="what"></span><span class="spin"></span><button class="sbtn"></button></div>' +
+    '<div class="db"><span class="t"></span><button class="dk">Keep</button><button class="dd">Discard</button><button class="ds"></button></div></div>' +
     '</div>';
 
   var $ = function (s) { return shadow.querySelector(s); };
   var E = {
     ui: $('.ui'), layer: $('.layer'), pinsLayer: $('.pins'), hover: $('.hover-box'), drag: $('.drag'), tb: $('.tb'), bc: $('.bc'), bl: $('.bl'), count: $('.count'),
     dot: $('.dot'), presence: $('.presence'), bd: $('.bd'), panel: $('.panel'), list: $('.list'), strip: $('.strip'), who: $('.who'), what: $('.what'), sbtn: $('.sbtn'),
-    acur: $('.acur'), atag: $('.acur .tag'), aring: $('.aring')
+    acur: $('.acur'), atag: $('.acur .tag'), aring: $('.aring'),
+    cl: $('.cl'), pill: $('.pill'), bopen: $('.bdg.open'), bdr: $('.bdg.dr'), mstop: $('.mini.stop'), msend: $('.mini.send'),
+    db: $('.db'), dbt: $('.db .t'), dk: $('.db .dk'), dd: $('.db .dd'), ds: $('.db .ds')
   };
-  var ui = { commenting: false, openId: null, draft: null, filter: 'open', panel: false, markers: {}, els: {}, seen: {} };
+  var ui = { commenting: false, openId: null, drafts: [], confirm: false, filter: 'open', panel: false, markers: {}, els: {}, seen: {} };
 
   var mount = function () { if (!host.isConnected) (document.body || document.documentElement).appendChild(host); };
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
@@ -543,6 +569,8 @@
   function setCommenting(on) {
     ui.commenting = on;
     E.bc.classList.toggle('on', on);
+    E.cl.classList.toggle('cm', on);
+    updateCluster();
     if (on) {
       document.documentElement.setAttribute('data-broizer-commenting', '');
       if (!curStyle.isConnected) (document.head || document.documentElement).appendChild(curStyle);
@@ -599,33 +627,96 @@
     return { anchor: a, region: region };
   }
 
+  // ----------------------------------------------------------- drafts
+  // Comment mode stays on while you add comments: each click or drag drops a
+  // numbered draft pin; nothing is sent until Send (or Cmd/Ctrl+Enter).
+  var isDraft = function (id) { return typeof id === 'string' && id.indexOf('__d') === 0; };
+  var draftOf = function (id) { return ui.drafts.filter(function (d) { return d.id === id; })[0] || null; };
+  var getPin = function (id) { return isDraft(id) ? draftOf(id) : pins[id]; };
+  var ready = function () { return ui.drafts.filter(function (d) { return d.text.trim(); }); };
+  var draftSeq = 0;
+  function renumber() { ui.drafts.forEach(function (d, i) { d.number = i + 1; }); }
+  function dropDraft(id) {
+    ui.drafts = ui.drafts.filter(function (d) { return d.id !== id; });
+    delete ui.els[id];
+    ui.confirm = false;
+    renumber();
+  }
   function startDraft(t, x, y, reg) {
-    setCommenting(false);
+    // an untouched (empty) draft is not worth keeping when you click elsewhere
+    ui.drafts.filter(function (d) { return !d.text.trim(); }).forEach(function (d) { dropDraft(d.id); });
     closeBubble();
     var ar = anchorFor(t, x, y, reg);
-    ui.draft = { id: '__draft', number: '', status: 'draft', anchor: ar.anchor, region: ar.region, page_key: pageKey(), thread: [], _el: t };
-    ui.els.__draft = t;
+    var d = { id: '__d' + (++draftSeq), number: 0, status: 'draft', text: '', anchor: ar.anchor, region: ar.region, page_key: pageKey(), thread: [], _el: t };
+    ui.drafts.push(d);
+    ui.els[d.id] = t;
+    renumber();
     renderMarkers();
-    openBubble('__draft');
+    openBubble(d.id);
+    updateCluster();
   }
 
-  function createPin(comment, target, anchor, region) {
+  function buildPin(comment, target, anchor, region, batch) {
     var t = target || document.body;
     var ar = anchor ? { anchor: anchor, region: region } : anchorFor(t, t.getBoundingClientRect().left + 8, t.getBoundingClientRect().top + 8, null);
     var d = describe(t);
     var id = 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     var ev = { type: 'pin', id: id, comment: cap(comment, 4000), url: scrubString(location.href), title: cap(document.title, 200), anchor: ar.anchor, region: ar.region, viewport: { width: innerWidth, height: innerHeight, dpr: window.devicePixelRatio || 1 } };
+    if (batch) ev.batch = batch;
     for (var k in d) ev[k] = d[k];
     try { var sel = String(window.getSelection()); if (sel) ev.selection = cap(sel, 500); } catch (e) {}
+    return ev;
+  }
+  function createPin(comment, target, anchor, region) {
+    var ev = buildPin(comment, target, anchor, region);
     push(ev);
-    return flush().then(function (r) { (r.pins || []).forEach(function (p) { upsert(p, 'created'); }); return id; });
+    return flush().then(function (r) { (r.pins || []).forEach(function (p) { upsert(p, 'created'); }); return ev.id; });
+  }
+  // All drafts with text go out in ONE request, tagged as a batch so the
+  // agent gets a single push listing them (each stays its own thread).
+  function sendDrafts() {
+    var list = ready();
+    if (!list.length || ui.sending) return;
+    ui.sending = true;
+    var bid = list.length > 1 ? 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) : null;
+    var evs = list.map(function (d, i) {
+      var t = d._el && d._el.isConnected ? d._el : null;
+      return buildPin(d.text.trim(), t, d.anchor, d.region, bid ? { id: bid, size: list.length, index: i + 1 } : null);
+    });
+    evs.forEach(function (ev) { push(ev); });
+    flush().then(function (r) {
+      var made = r.pins || [];
+      made.forEach(function (p) { upsert(p, 'created'); });
+      ui.sending = false;
+      closeBubble();
+      ui.drafts.slice().forEach(function (d) { dropDraft(d.id); });
+      ui.confirm = false;
+      setCommenting(false);
+      renderMarkers();
+      updateCluster();
+      if (made.length === 1) openBubble(made[0].id);
+      else toast('Sent ' + made.length + ' comments' + (agentsOnline.length ? ' to ' + agentsOnline[0] : ''));
+    }, function () {
+      ui.sending = false;
+      var ids = {};
+      evs.forEach(function (ev) { ids[ev.id] = 1; });
+      queue = queue.filter(function (q) { return !ids[q.id]; });
+      toast('Could not reach broizer at ' + base + '. Your drafts are kept.');
+    });
+  }
+  function discardDrafts() {
+    closeBubble();
+    ui.drafts.slice().forEach(function (d) { dropDraft(d.id); });
+    ui.confirm = false;
+    renderMarkers();
+    updateCluster();
   }
 
   // ------------------------------------------------------------ markers
   function pinsHere() {
     var pk = pageKey(), out = [];
     for (var id in pins) if (pins[id].page_key === pk && (ui.filter !== 'open' || pins[id].status !== 'resolved' || ui.openId === id)) out.push(pins[id]);
-    if (ui.draft) out.push(ui.draft);
+    ui.drafts.forEach(function (d) { if (d.page_key === pk) out.push(d); });
     return out;
   }
   function locate(p) {
@@ -652,7 +743,7 @@
         m.pin.addEventListener('mouseleave', hidePreview);
         ui.markers[p.id] = m;
       }
-      var cur = p.id === '__draft' ? ui.draft : pins[p.id];
+      var cur = getPin(p.id);
       m.pin.className = 'pin ' + (cur.status || '') + (ui.openId === p.id ? ' active' : '');
       if (cur.status === 'resolved') m.pin.innerHTML = ICON.check;
       else if (cur.status === 'claimed' && cur.claimed_by) m.pin.textContent = avatar(cur.claimed_by).textContent;
@@ -663,7 +754,7 @@
   }
   function position() {
     for (var id in ui.markers) {
-      var p = id === '__draft' ? ui.draft : pins[id];
+      var p = getPin(id);
       if (!p) continue;
       var at = locate(p), m = ui.markers[id];
       m.pin.style.left = Math.round(at.x) + 'px'; m.pin.style.top = Math.round(at.y) + 'px';
@@ -680,7 +771,7 @@
 
   function showPreview(id) {
     hidePreview();
-    if (ui.openId === id || id === '__draft') return;
+    if (ui.openId === id || isDraft(id)) return;
     var p = pins[id], m = ui.markers[id];
     if (!p || !m || !m.at) return;
     var v = el('div', 'preview');
@@ -701,8 +792,9 @@
     ui.bubble = null;
     var was = ui.openId;
     ui.openId = null;
-    if (was === '__draft') { ui.draft = null; delete ui.els.__draft; }
+    if (isDraft(was) && draftOf(was) && !draftOf(was).text.trim()) dropDraft(was); // nothing typed: nothing to keep
     renderMarkers();
+    updateCluster();
   }
   function placeBubble() {
     var m = ui.markers[ui.openId];
@@ -735,19 +827,27 @@
   function openBubble(id) {
     hidePreview();
     if (ui.bubble) ui.bubble.remove();
-    if (ui.openId === '__draft' && id !== '__draft') { ui.draft = null; }
+    var prev = ui.openId;
+    if (isDraft(prev) && prev !== id && draftOf(prev) && !draftOf(prev).text.trim()) dropDraft(prev); // an empty draft is not kept
     ui.openId = id;
-    var p = id === '__draft' ? ui.draft : pins[id];
+    var draft = isDraft(id);
+    var p = getPin(id);
     var b = el('div', 'bubble');
     var hd = el('div', 'bh');
-    var title = el('div', 't', id === '__draft' ? 'New comment ' : '#' + p.number + ' ');
+    var title = el('div', 't', draft ? (ui.drafts.length > 1 ? 'Comment ' + p.number + ' ' : 'New comment ') : '#' + p.number + ' ');
     var sel = p.selector || (p.anchor && p.anchor.selector) || '';
-    var info = id === '__draft' && ui.els.__draft ? describe(ui.els.__draft) : p;
+    var info = draft && ui.els[id] && ui.els[id].isConnected ? describe(ui.els[id]) : p;
     var lab = el('span', '', elementLabel({ tag: info.tag, attrs: info.attrs, text: info.text, selector: sel, region: p.region }) || sel);
     lab.title = sel;
     title.appendChild(lab);
     hd.appendChild(title);
-    if (id !== '__draft') {
+    if (draft) {
+      var tb = el('button', 'ib');
+      tb.innerHTML = ICON.trash;
+      tb.title = 'Remove this draft';
+      tb.addEventListener('click', function () { var was = id; closeBubble(); dropDraft(was); renderMarkers(); updateCluster(); });
+      hd.appendChild(tb);
+    } else {
       var rb = el('button', 'ib ok');
       rb.innerHTML = p.status === 'resolved' ? ICON.undo : ICON.check;
       rb.title = p.status === 'resolved' ? 'Reopen' : 'Resolve';
@@ -756,43 +856,38 @@
     }
     var cb = el('button', 'ib');
     cb.innerHTML = ICON.close;
-    cb.title = 'Close (Esc)';
+    cb.title = draft ? 'Close, keep the draft (Esc)' : 'Close (Esc)';
     cb.addEventListener('click', closeBubble);
     hd.appendChild(cb);
     b.appendChild(hd);
     var msgs = el('div', 'msgs');
     (p.thread || []).forEach(function (t) { msgs.appendChild(message(t, false)); });
-    if (id !== '__draft') ui.seen[id] = (p.thread || []).length;
+    if (!draft) ui.seen[id] = (p.thread || []).length;
     if (msgs.childNodes.length) b.appendChild(msgs);
     var comp = el('div', 'comp');
     var ta = el('textarea');
     ta.rows = 1;
-    ta.placeholder = id === '__draft' ? 'Add a comment for your agent' : 'Reply';
+    ta.placeholder = draft ? 'Add a comment for your agent' : 'Reply';
+    if (draft) ta.value = p.text;
     var post = el('button', 'post');
     post.innerHTML = ICON.send;
-    post.title = 'Post (⌘/Ctrl+Enter)';
+    post.title = draft ? 'Send (⌘/Ctrl+Enter)' : 'Post (⌘/Ctrl+Enter)';
     comp.appendChild(ta);
     comp.appendChild(post);
     b.appendChild(comp);
-    if (id === '__draft') b.appendChild(el('div', 'hint', '⌘/Ctrl+Enter to post · Esc to cancel'));
-    var grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; post.classList.toggle('ready', !!ta.value.trim()); };
+    if (draft) b.appendChild(el('div', 'hint', '⌘/Ctrl+Enter to send · click elsewhere to add another · Esc to close'));
+    var grow = function () {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(140, ta.scrollHeight) + 'px';
+      if (draft) { p.text = ta.value; post.classList.toggle('ready', ready().length > 0); updateCluster(); } else post.classList.toggle('ready', !!ta.value.trim());
+    };
     var submit = function () {
       var text = ta.value.trim();
+      if (draft) return sendDrafts();
       if (!text) return;
-      if (id === '__draft') {
-        var d = ui.draft;
-        ui.draft = null;
-        ui.openId = null;
-        b.remove();
-        ui.bubble = null;
-        delete ui.els.__draft;
-        createPin(text, d._el, d.anchor, d.region).then(function (pid) { renderMarkers(); openBubble(pid); }, function () { toast('Could not reach broizer at ' + base); });
-        renderMarkers();
-      } else {
-        ta.value = '';
-        grow();
-        api('POST', '/pins/' + p.id + '/reply', { message: text }).then(function (r) { upsert(r.pin, 'human'); }, function (e) { toast(e.message); });
-      }
+      ta.value = '';
+      grow();
+      api('POST', '/pins/' + p.id + '/reply', { message: text }).then(function (r) { upsert(r.pin, 'human'); }, function (e) { toast(e.message); });
     };
     ta.addEventListener('input', grow);
     ta.addEventListener('keydown', function (e) {
@@ -828,6 +923,7 @@
     var all = [], open = 0, res = 0;
     for (var id in pins) { all.push(pins[id]); if (pins[id].status === 'resolved') res++; else open++; }
     E.count.textContent = String(open);
+    updateCluster();
     var segs = shadow.querySelectorAll('.seg button');
     segs[0].textContent = 'Open ' + open;
     segs[1].textContent = 'Resolved ' + res;
@@ -891,7 +987,51 @@
   }
   function onRoute() { closeBubble(); ui.els = {}; renderMarkers(); }
 
-  // --------------------------------------------------------- toolbar
+  // ------------------------------------------------- control cluster
+  // Top-right: toolbar, driving strip and draft bar in one place. It collapses
+  // into a "broizer" pill (remembered per origin); the pill keeps a Stop button
+  // while an agent drives and a Send N button while drafts wait.
+  var COLLAPSE_KEY = 'broizer:collapsed';
+  var collapsed = false;
+  try { collapsed = localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) {}
+  function setCollapsed(on, remember) {
+    collapsed = !!on;
+    if (remember !== false) { try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch (e) {} }
+    E.cl.classList.toggle('collapsed', collapsed);
+    E.pill.setAttribute('aria-expanded', String(!collapsed));
+    updateCluster();
+  }
+  function updateCluster() {
+    var n = ready().length;
+    var open = 0;
+    for (var id in pins) if (pins[id].status !== 'resolved') open++;
+    E.cl.classList.toggle('hasdrafts', n > 0);
+    E.bopen.textContent = String(open);
+    E.bopen.classList.toggle('show', open > 0);
+    E.bdr.textContent = String(n);
+    E.bdr.classList.toggle('show', n > 0);
+    E.msend.textContent = 'Send ' + n;
+    var word = n === 1 ? '1 unsent comment' : n + ' unsent comments';
+    var show = n > 0 || ui.commenting;
+    E.db.classList.toggle('show', show);
+    E.dk.style.display = ui.confirm ? '' : 'none';
+    E.dd.style.display = n > 0 ? '' : 'none';
+    E.dd.classList.toggle('danger', ui.confirm);
+    E.dd.textContent = ui.confirm ? 'Discard ' + n : 'Discard';
+    E.ds.style.display = n > 0 && !ui.confirm ? '' : 'none';
+    E.ds.innerHTML = 'Send ' + n + ' <span class="kbd">' + (/Mac|iPhone|iPad/.test(navigator.platform) ? '\u2318' : 'Ctrl') + '\u21b5</span>';
+    E.dbt.innerHTML = '';
+    if (ui.confirm) E.dbt.appendChild(document.createTextNode('Discard ' + word + '?'));
+    else if (n > 0) { var bt = el('b', '', word); E.dbt.appendChild(bt); }
+    else E.dbt.textContent = 'Click an element or drag a region \u00b7 Esc to finish';
+    var h = E.cl.offsetHeight;
+    if (h) E.ui.style.setProperty('--ch', h + 'px');
+  }
+  E.pill.addEventListener('click', function () { setCollapsed(!collapsed); });
+  E.dk.addEventListener('click', function () { ui.confirm = false; updateCluster(); });
+  E.dd.addEventListener('click', function () { if (ui.confirm) discardDrafts(); else { ui.confirm = true; updateCluster(); } });
+  E.ds.addEventListener('click', sendDrafts);
+  E.msend.addEventListener('click', sendDrafts);
   E.bc.addEventListener('click', function () { closeBubble(); setCommenting(!ui.commenting); });
   E.bl.addEventListener('click', function () { togglePanel(); });
   if (E.bd) {
@@ -905,15 +1045,23 @@
     });
     E.bd.classList.toggle('on', control);
   }
+  // leaving the page would lose unsent drafts: let the browser ask first
+  window.addEventListener('beforeunload', function (e) { if (ready().length) { e.preventDefault(); e.returnValue = ''; } });
+  if (typeof ResizeObserver === 'function') new ResizeObserver(function () { var h = E.cl.offsetHeight; if (h) E.ui.style.setProperty('--ch', h + 'px'); }).observe(E.cl);
+  setCollapsed(collapsed, false);
   var typing = function (t) { return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      if (ui.confirm) { ui.confirm = false; updateCluster(); return; }
       if (ui.bubble) { closeBubble(); return; }
       if (ui.commenting) { setCommenting(false); return; }
       if (ui.panel) togglePanel(false);
       return;
     }
-    if (ds.hotkey === 'false' || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || ours(e.target)) return;
+    // focus inside our own shadow root (a clicked toolbar button) is not "typing"; a textarea is
+    var typingHere = typing(e.target) || (ours(e.target) && typing(shadow.activeElement));
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready().length && !typingHere) { e.preventDefault(); sendDrafts(); return; }
+    if (ds.hotkey === 'false' || e.metaKey || e.ctrlKey || e.altKey || typingHere) return;
     if (e.key === 'c' || e.key === 'C') { e.preventDefault(); closeBubble(); setCommenting(!ui.commenting); }
   }, true);
 
@@ -929,6 +1077,8 @@
     if (wasActing && !dstate.action) fxHide(700);
     var showIt = !!(SESSION || dstate.live);
     E.strip.classList.toggle('show', showIt);
+    E.cl.classList.toggle('drv', showIt);
+    E.cl.classList.toggle('paused', !!dstate.paused);
     E.strip.classList.toggle('paused', !!dstate.paused);
     E.strip.classList.toggle('busy', !!dstate.action && !dstate.paused);
     // While the agent acts, our strip, toolbar and pins must not take its clicks
@@ -939,13 +1089,18 @@
     E.what.textContent = dstate.paused ? 'the agent will ask before continuing' : dstate.action ? (dstate.label || dstate.action) + '…' : '';
     E.sbtn.textContent = dstate.paused ? 'Resume' : 'Stop';
     E.sbtn.className = 'sbtn' + (dstate.paused ? '' : ' stop');
+    E.mstop.textContent = dstate.paused ? 'Resume' : 'Stop';
+    E.mstop.title = dstate.paused ? 'Let the agent continue' : 'Stop the agent';
+    E.mstop.className = 'mini stop' + (dstate.paused ? ' resume' : '');
   }
-  E.sbtn.addEventListener('click', function () {
+  var onStop = function () {
     if (SESSION) {
       var resume = !!dstate.paused;
       api('POST', '/sessions/' + encodeURIComponent(SESSION) + '/' + (resume ? 'resume' : 'stop'), {}).then(function () { drive({ paused: !resume }); }, function (e) { toast(e.message); });
     } else if (E.bd) E.bd.click();
-  });
+  };
+  E.sbtn.addEventListener('click', onStop);
+  E.mstop.addEventListener('click', onStop);
   state.drive = drive;
 
   function fx(a) {
@@ -1072,6 +1227,19 @@
     comment: setCommenting,
     panel: togglePanel,
     open: function (id) { jump(pins[id]); },
+    mode: function () { return ui.commenting; },
+    isCollapsed: function () { return collapsed; },
+    rect: function (name) {
+      var n = { send: E.ds, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib') }[name];
+      var m = /^draft(\d+)$/.exec(name);
+      if (m) { var dd = ui.drafts[m[1] - 1]; n = dd && ui.markers[dd.id] && ui.markers[dd.id].pin; }
+      if (!n) return null;
+      var r = n.getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2, visible: r.width > 0 && r.height > 0 && getComputedStyle(n).display !== 'none' };
+    },
+    collapse: function (on) { setCollapsed(on === undefined ? !collapsed : on); return collapsed; },
+    drafts: function () { return ui.drafts.map(function (d) { return { id: d.id, number: d.number, text: d.text }; }); },
+    send: sendDrafts,
     control: function (on) { if (E.bd && !!on !== control) E.bd.click(); return control; },
     agentCursor: function () { return E.acur.style.opacity === '1'; },
     pins: function () { return Object.keys(pins).map(function (id) { var p = pins[id]; return { id: id, number: p.number, status: p.status, claimed_by: p.claimed_by, thread: (p.thread || []).length }; }); }

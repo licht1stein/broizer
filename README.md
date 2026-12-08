@@ -24,6 +24,10 @@ the page it drives.
 | --- | --- |
 | ![Playwright page with the "claude-code@shop is driving" strip, the agent cursor on a button, and comment #2](docs/img/agent-driving.png) | ![Human tab with "Agents may drive this tab" strip and the agent cursor clicking a button](docs/img/live-control.png) |
 
+| Several comments, one send | Control cluster, expanded | Collapsed to the `broizer` pill | Agent driving, collapsed (Stop stays on the pill) |
+| --- | --- | --- | --- |
+| ![Three numbered draft pins, the third one's composer open, and "3 unsent comments · Discard · Send 3" under the toolbar at the top right](docs/img/batch-drafts.png) | ![Top-right control cluster: broizer pill, comment, list with count, agent avatar, "let agents drive"](docs/img/cluster-expanded.png) | ![The cluster collapsed into a small broizer pill with an open-comments badge](docs/img/cluster-collapsed.png) | ![Collapsed pill with the pulsing "agent is driving" dot, a badge and a red Stop button](docs/img/driving-collapsed.png) |
+
 *(All screenshots come from the end-to-end test running headless Chrome.)*
 
 ## How it fits together
@@ -92,7 +96,9 @@ as data and the shell executes it. MCP tools, browser actions and HTTP routes
 are tables; the core is tested without sockets, files or a clock
 (`test/core.*.test.js`, including a property test that replay == state).
 
-1. You press **C**, click (or drag a region), type, **⌘/Ctrl+Enter**.
+1. You press **C**, click (or drag a region), type, **⌘/Ctrl+Enter**. Want
+   to leave several comments? Keep clicking: each one is a numbered draft, and
+   **Send N** (or ⌘/Ctrl+Enter) sends them all together.
 2. The daemon routes the comment by page origin to a project, stores it, and
    pushes it to the agents registered for that project (or to every agent if
    it went to the inbox).
@@ -157,6 +163,10 @@ Claude Code acts on new comments without you asking, through three paths
 | **UserPromptSubmit hook** (`broizer hook prompt`) | Each time you send a message, open comments for this project are added as context. | Works by default |
 | **Channels** (`notifications/claude/channel`) | The MCP server declares the `claude/channel` capability and pushes each comment and reply straight into the running session. | Research preview: start Claude with `claude --dangerously-load-development-channels server:broizer`; Team/Enterprise orgs must allow channels |
 
+Comments sent together (several drafts, one **Send**) arrive as **one** push
+("3 new comments sent together", with each id and `[2 of 3 sent together]`),
+one wake, and one block in `PENDING.md`; each is still its own comment.
+
 If you enable channels you can drop the hooks (`broizer init --no-hooks`) to
 avoid getting each comment twice.
 
@@ -206,6 +216,17 @@ opencode mcp add broizer -- broizer mcp
 The project is the git root of the working directory (or `CLAUDE_PROJECT_DIR`).
 The agent shows up as `<client>@<project>` (override with `--agent NAME`).
 
+### Updating
+
+```bash
+cd ~/code/broizer && git pull && npm i   # an `npm link`ed clone is the installed code
+broizer stop                             # the login service (systemd / launchd) restarts the daemon on the new code
+```
+
+The page script is read from disk on every load, so UI-only changes show up
+as soon as you reload the page; daemon changes need the restart. Running agents
+reconnect by themselves.
+
 ## Agent tools
 
 | Tool | Does |
@@ -254,9 +275,11 @@ One `browser` tool with an `action`: `goto`, `back`, `reload`, `snapshot`,
 - Dialogs are accepted by default and reported; a click that opens a tab
   follows it (`tab_select index=0` goes back); a crashed browser reopens at
   its last URL on the next action.
-- The page shows a *"claude-code@shop is driving"* strip with **Stop**, and
-  (headed) an agent cursor that lands on each element before acting. Stop
-  pauses the session until you press Resume.
+- The page shows a *"claude-code@shop is driving"* strip with **Stop** (in the
+  top-right control cluster), and (headed) an agent cursor that lands on each
+  element before acting. Stop pauses the session until you press Resume. If you
+  collapse the cluster, Stop stays on the `broizer` pill. The cluster never
+  takes the agent's own clicks, even over a button it covers.
 - Compared with Playwright MCP and Chrome DevTools MCP on the same eight
   tasks it takes about half the calls and a third of the response text:
   [docs/benchmarks.md](docs/benchmarks.md).
@@ -272,13 +295,28 @@ Chrome flags, e.g. `--force-device-scale-factor=2 --window-position=0,0`).
 
 ## The page UI
 
-- **C** or the comment button toggles comment mode (Esc leaves it). Click to
-  pin an element, drag to comment on a region. Pins are anchored to the element
+- **Control cluster, top right.** Comment button, comments list, the agents
+  listening, "let agents drive", and (while an agent drives) the *"is driving"*
+  strip with **Stop**. Click the `broizer` pill to collapse it; it keeps a status
+  dot, a badge for open comments, a pulsing dot while an agent drives (with a
+  **Stop** button right on the pill) and a **Send N** button while drafts wait.
+  Collapsed or expanded is remembered per origin (`localStorage`).
+- **C** or the comment button toggles comment mode. Click to pin an element,
+  drag to comment on a region. Pins are anchored to the element
   (selector + offset), follow scroll/resize and survive re-renders.
+- **Several comments at once.** Comment mode stays on after each comment: every
+  click or drag drops a numbered, dashed *draft* pin. Click a draft to edit it,
+  use the bin to remove it. **Send N** (or **⌘/Ctrl+Enter**) sends all drafts in
+  one request. The agent gets one push listing them; each is still its own
+  thread to claim, reply to and resolve. **Esc** closes the open bubble, then
+  leaves comment mode; unsent drafts stay (and keep their Send button) until you
+  send them or press **Discard**, which asks first. One comment still takes the
+  same keys as before: **C**, click, type, **⌘/Ctrl+Enter**.
 - Bubbles have threaded replies with agent avatars, claim/resolve state, a
   resolve check, and **⌘/Ctrl+Enter** to post. Hover a pin for a preview.
 - The list button opens a side panel (Open / Resolved / All); click a thread to
   jump to it. Agent presence shows next to the connection dot.
+- Toasts appear bottom-centre; the comments panel opens below the cluster.
 - Light and dark follow the system. Everything lives in a closed shadow root;
   no dependencies, one file (`client/t.js`).
 

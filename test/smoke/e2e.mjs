@@ -64,6 +64,8 @@ async function main() {
   await page.key('Enter', 'Enter', 13, 2);
   const pushed = await until(() => A.pushed.find((n) => n.method === 'notifications/claude/channel'), 5000, 'channel push to agent A');
   const pinId = pushed.params.meta.pin_id;
+  assert.equal(pushed.params.meta.count, undefined, 'a single comment is a plain push, not a batch');
+  assert.equal(await page.evaluate('window.__broizer.ui.mode()'), false, 'one comment, one send: comment mode is off again, as before');
   step(`human pinned the Save button via comment mode; agent A got notifications/claude/channel in ${pushed.at - t0} ms (no polling): ${pushed.params.content.slice(0, 90)}…`);
   assert.ok(A.pushed.some((n) => n.method === 'notifications/message'), 'logging notification');
   assert.ok(A.pushed.some((n) => n.method === 'notifications/resources/updated'), 'resource updated');
@@ -110,6 +112,86 @@ async function main() {
   await page.evaluate('window.__broizer.ui.panel(false)');
   step('dragged a region for comment #2; the comments panel lists open and resolved threads');
 
+  // --- the control cluster (top right) and batch comments
+  await sleep(2400); // let the "resolved" toast go before the screenshots
+  const ui = (expr) => page.evaluate(`window.__broizer.ui.${expr}`);
+  const rect = (n) => ui(`rect(${JSON.stringify(n)})`);
+  const clickOn = async (n) => { const r = await rect(n); assert.ok(r && r.visible, `${n} is visible`); await page.click(r.cx, r.cy); await sleep(150); };
+  const cl = await rect('cluster');
+  assert.ok(cl.x + cl.width > 1280 - 30 && cl.y < 20, 'the cluster sits in the top-right corner');
+  await shot(page, 'cluster-expanded.png');
+  await clickOn('pill');
+  assert.equal(await ui('isCollapsed()'), true);
+  assert.equal(await page.evaluate('localStorage.getItem("broizer:collapsed")'), '1', 'collapsed state is remembered for this origin');
+  const small = await rect('cluster');
+  assert.ok(small.width < 200, `collapsed cluster is a small pill (${Math.round(small.width)}px)`);
+  await shot(page, 'cluster-collapsed.png');
+  await clickOn('pill');
+  assert.equal(await ui('isCollapsed()'), false);
+
+  const els = await page.evaluate('(() => [".card h2", "[data-testid=save]", "[name=display_name]"].map(q => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; }))()');
+  const words = ['Heading is too tight to the card', 'Save button needs more contrast', 'Name field should be wider'];
+  const channelPushes = () => A.pushed.filter((n) => n.method === 'notifications/claude/channel').length;
+  const pushesBefore = channelPushes();
+  await page.key('Escape', 'Escape', 27); // close the open thread bubble
+  await page.key('c', 'KeyC', 67, 0, 'c');
+  for (let i = 0; i < 3; i++) {
+    await page.click(els[i].x, els[i].y);
+    await sleep(150);
+    await page.send('Input.insertText', { text: words[i] });
+  }
+  assert.equal(await ui('mode()'), true, 'comment mode stays on after each comment');
+  assert.deepEqual((await ui('drafts()')).map((d) => [d.number, d.text]), words.map((w, i) => [i + 1, w]));
+  await sleep(400);
+  assert.equal(channelPushes(), pushesBefore, 'drafts stay in the page until you send');
+  await shot(page, 'batch-drafts.png');
+  // edit draft 1, remove draft 2
+  await clickOn('draft1');
+  await page.send('Input.insertText', { text: ' (edited)' });
+  await clickOn('draft2');
+  await clickOn('trash');
+  assert.deepEqual((await ui('drafts()')).map((d) => [d.number, d.text]), [[1, words[0] + ' (edited)'], [2, words[2]]], 'drafts can be edited and removed; numbering follows');
+  // Esc closes the bubble, Esc again leaves the mode; nothing is lost silently
+  await page.key('Escape', 'Escape', 27);
+  await page.key('Escape', 'Escape', 27);
+  assert.equal(await ui('mode()'), false);
+  assert.equal((await ui('drafts()')).length, 2, 'leaving the mode keeps the drafts');
+  await clickOn('discard');
+  await clickOn('keep');
+  assert.equal((await ui('drafts()')).length, 2, 'discard asks first; Keep leaves them alone');
+  await clickOn('discard');
+  await clickOn('discard');
+  assert.equal((await ui('drafts()')).length, 0, 'confirmed discard removes them');
+  assert.equal(channelPushes(), pushesBefore, 'nothing was sent');
+
+  // now three comments sent with one keystroke: ONE push listing all three
+  await page.key('c', 'KeyC', 67, 0, 'c');
+  for (let i = 0; i < 3; i++) {
+    await page.click(els[i].x, els[i].y);
+    await sleep(150);
+    await page.send('Input.insertText', { text: words[i] });
+  }
+  await page.key('Enter', 'Enter', 13, 2);
+  const batchPush = await until(() => A.pushed.find((n) => n.method === 'notifications/claude/channel' && n.params.meta?.count === '3'), 5000, 'batch push');
+  await sleep(400);
+  assert.equal(channelPushes(), pushesBefore + 1, 'one push for three comments');
+  for (const w of words) assert.ok(batchPush.params.content.includes(w), w);
+  assert.match(batchPush.params.content, /3 new comments sent together/);
+  const batchIds = batchPush.params.meta.pin_ids.split(',');
+  assert.equal(await ui('mode()'), false, 'sending leaves comment mode');
+  assert.equal((await ui('drafts()')).length, 0);
+  assert.equal((await ui('pins()')).filter((p) => batchIds.includes(p.id)).length, 3, 'the page shows three real pins now');
+  const listed = await A.call('list_pending');
+  assert.match(listed.text, /\[1 of 3 sent together\]/);
+  // each comment is its own thread
+  await A.call('claim', { id: batchIds[0] });
+  await A.call('reply', { id: batchIds[0], message: 'Looking at the heading first.' });
+  await A.call('resolve', { id: batchIds[0], note: 'tightened the spacing' });
+  assert.equal((await A.call('get_item', { id: batchIds[1] })).json.pin.status, 'pending', 'resolving one leaves the others open');
+  for (const id of batchIds.slice(1)) { await A.call('claim', { id }); await A.call('resolve', { id, note: 'done' }); }
+  await until(async () => (await ui('pins()')).filter((p) => batchIds.includes(p.id)).every((p) => p.status === 'resolved'), 3000, 'batch resolved in page');
+  step('batch: three comments dropped in a row (mode stays on), edited and removed one, discard asks first; sent with Ctrl+Enter as ONE push; each is its own thread; control cluster top-right collapses to a pill and the state is remembered');
+
   // --- Playwright browser control by the agent
   const nav = await A.call('browser', { action: 'goto', url: `http://localhost:${portA}/` });
   assert.match(nav.text, /### Snapshot/);
@@ -123,9 +205,20 @@ async function main() {
   const img = shotR.content.find((c) => c.type === 'image');
   assert.ok(img && img.data.length > 1000);
   if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'agent-driving.png'), Buffer.from(img.data, 'base64'));
+  // the cluster never blocks the agent's own clicks, expanded or collapsed
+  await A.call('browser', { action: 'eval', code: `(() => { document.body.insertAdjacentHTML('beforeend', '<button id="under" style="position:fixed;top:14px;right:14px;z-index:1;width:84px;height:28px" onclick="window.__hits=(window.__hits||0)+1">Under it</button>'); return 1; })()` });
+  await A.call('browser', { action: 'click', text: 'Under it' });
+  await A.call('browser', { action: 'eval', code: 'window.__broizer.ui.collapse(true)' });
+  assert.match((await A.call('browser', { action: 'eval', code: 'JSON.stringify(window.__broizer.ui.rect("stop"))' })).text, /"visible":true/, 'Stop is on the collapsed pill while the agent drives');
+  await A.call('browser', { action: 'click', text: 'Under it' });
+  assert.match((await A.call('browser', { action: 'eval', code: 'window.__hits' })).text, /2/, 'both clicks reached the page under the cluster');
+  await A.call('browser', { action: 'eval', code: 'document.getElementById("under").remove()' });
+  const shotC = (await A.call('browser', { action: 'screenshot' })).content.find((c) => c.type === 'image');
+  if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'driving-collapsed.png'), Buffer.from(shotC.data, 'base64'));
+  await A.call('browser', { action: 'eval', code: 'window.__broizer.ui.collapse(false)' });
   const filtered = await A.call('browser', { action: 'snapshot', filter: 'button' });
   assert.match(filtered.text, /### Snapshot matching \/button\/i[\s\S]*button "Save changes"/);
-  step(`agent clicked ${ref} by ref (console error came back inline), took a screenshot (image content) and filtered a snapshot`);
+  step(`agent clicked ${ref} by ref (console error came back inline), took a screenshot (image content) and filtered a snapshot; clicks on a button hidden under the broizer cluster (expanded and collapsed) still land`);
   const status = spawn(process.execPath, [CLI, 'status'], { env: { ...process.env, ...env } });
   let st = '';
   status.stderr.on('data', (d) => (st += d));
@@ -147,10 +240,22 @@ async function main() {
   const logs = await A.call('recent_logs', { kinds: ['network'] });
   assert.match(logs.text, /404 GET http:\/\/[^\s]*\/api\/missing/);
   assert.doesNotMatch(logs.text, /abc123/);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 700 });
+  await sleep(150);
   await shot(page, 'live-control.png');
+  await clickOn('pill');
+  assert.equal(await ui('isCollapsed()'), true);
+  await clickOn('stop'); // one click on the collapsed pill's Stop switches agent control off
+  await sleep(300);
+  assert.ok(!(await A.call('tabs')).json.tabs.some((t) => t.control), 'Stop on the collapsed pill turned agent control off');
+  await page.send('Page.reload');
+  await until(() => page.evaluate('!!(window.__broizer && window.__broizer.ui) && document.readyState === "complete"'), 8000, 'client after reload');
+  await sleep(300);
+  assert.equal(await ui('isCollapsed()'), true, 'collapsed survives a reload');
+  await ui('collapse(false)');
   await page.evaluate('window.__broizer.ui.control(false)');
   await assert.rejects(A.call('browser', { tab: human.id, action: 'snapshot' }), /not allowed agent control|agent control is off/);
-  step('human switched on "Let agents drive": agent filled the input and clicked by ref in the human tab (404 captured, token scrubbed); switched off -> refused');
+  step('human switched on "Let agents drive": agent filled the input and clicked by ref in the human tab (404 captured, token scrubbed); Stop worked from the collapsed pill and the collapsed state survived a reload; switched off -> refused');
 
   // --- routing by .broizer.json origins: project B
   await page.send('Page.navigate', { url: `http://127.0.0.1:${portB}/` });
@@ -189,6 +294,12 @@ async function main() {
   const woke = await waking;
   assert.equal(woke.code, 2);
   assert.match(woke.err, /Footer link is broken/);
+  const waking2 = runHook('wake', { session_id: 's2', cwd: projA, hook_event_name: 'Stop' });
+  await sleep(500);
+  await fetch(base + '/events', { method: 'POST', headers: { origin: `http://localhost:${portA}` }, body: JSON.stringify({ events: [1, 2].map((i) => ({ type: 'pin', comment: `Batch item ${i}`, url: `http://localhost:${portA}/`, tab: 't_x', batch: { id: 'b_hooktest', size: 2, index: i } })) }) });
+  const woke2 = await waking2;
+  assert.equal(woke2.code, 2);
+  assert.match(woke2.err, /2 new comments[\s\S]*Batch item 1[\s\S]*Batch item 2/);
   step('broizer init wrote .mcp.json + hooks; UserPromptSubmit hook adds open comments; the asyncRewake hook exited 2 with the new comment (wakes an idle Claude)');
 
   console.log('\nsmoke test passed');
