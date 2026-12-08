@@ -12,9 +12,9 @@ import { SubscribeRequestSchema, UnsubscribeRequestSchema, SetLevelRequestSchema
 import fs from 'node:fs';
 import { connectUnix } from './rpc.js';
 import * as P from './paths.js';
-import { TOOLS, UNTRUSTED, schemaOf, failure, notificationsFor, pinLine, pinRow } from './core/tools.js';
+import { TOOLS, UNTRUSTED, schemaOf, failure, notificationsFor, pinLine, pinRow, wakeText, replyLine, awaitingItem } from './core/tools.js';
 
-export { pinLine, UNTRUSTED };
+export { pinLine, UNTRUSTED, wakeText, replyLine, awaitingItem };
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, 'cli.js');
 const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version;

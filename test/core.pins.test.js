@@ -72,7 +72,7 @@ test('effects are data: who hears about what', () => {
   const cl = run(s, { type: 'claim', id: c.id, agent: 'x' });
   assert.deepEqual(kinds(cl.events[0], cl.state), ['pages', 'mirror'], 'agent actions do not echo to agents');
   const rep = run(cl.state, { type: 'reply', id: c.id, from: 'human', agent: 'You', message: 'hi' });
-  assert.deepEqual(kinds(rep.events[0], rep.state), ['pages', 'agents:pin.updated', 'mirror']);
+  assert.deepEqual(kinds(rep.events[0], rep.state), ['pages', 'wake', 'agents:pin.updated', 'mirror'], 'a human reply wakes waiting hooks like a new comment does');
   const page = Pins.effects(c.events[0], s, T0)[0].msg.pin;
   assert.equal(page.project, undefined, 'pages never see local paths');
 });
@@ -202,4 +202,54 @@ test('batch: the same batch id in two projects is two pushes; a batch of one is 
   const out = Pins.coalesce(fx);
   assert.deepEqual(out.map((e) => e.event), ['pin.created', 'pin.created']);
   assert.equal(out[0].data.pin.id, 'p_1');
+});
+
+// ------------------------------------------------ replies wake the agent
+
+test('wake: a human reply on a claimed thread reaches a session that already knows the pin', () => {
+  let s = Pins.initialState();
+  const c = create(s, { project: '/p/shop', fields: { comment: 'i want a different icon' } }); s = c.state;
+  let mark = Pins.wakeMark(s); // the session starts waiting with the pin already known
+  assert.equal(Pins.hasItems(Pins.wakeItems(s, mark, '/p/shop', T0)), false, 'nothing new yet');
+  // agent claims and asks a question in the thread: that is the agent talking, no wake
+  s = run(s, { type: 'claim', id: c.id, agent: 'claude-code@shop' }).state;
+  s = run(s, { type: 'reply', id: c.id, agent: 'claude-code@shop', message: 'Which lucide icon do you want?' }).state;
+  assert.equal(Pins.hasItems(Pins.wakeItems(s, mark, '/p/shop', T0)), false);
+  assert.deepEqual(Pins.list(s, { status: 'awaiting', scope: 'project', project: '/p/shop' }, T0), [], 'the human has not answered yet');
+  // the human answers
+  const rep = run(s, { type: 'reply', id: c.id, from: 'human', agent: 'You', message: 'any' });
+  s = rep.state;
+  assert.ok(Pins.effects(rep.events[0], s, T0).some((e) => e.kind === 'wake' && e.project === '/p/shop'), 'the reply asks the daemon to wake hooks of the pin\'s project');
+  const items = Pins.wakeItems(s, mark, '/p/shop', T0);
+  assert.equal(items.pins.length, 0, 'not a new comment');
+  assert.equal(items.replies.length, 1);
+  assert.deepEqual([items.replies[0].pin.id, items.replies[0].messages, items.replies[0].asked], [c.id, ['any'], 'Which lucide icon do you want?']);
+  assert.deepEqual(Pins.list(s, { status: 'awaiting', scope: 'project', project: '/p/shop' }, T0).map((p) => p.id), [c.id]);
+  // delivered once: the next wait is quiet; another project never hears it
+  mark = Pins.markDelivered(mark, s, items);
+  assert.equal(Pins.hasItems(Pins.wakeItems(s, mark, '/p/shop', T0)), false, 'delivered once');
+  assert.equal(Pins.hasItems(Pins.wakeItems(s, Pins.wakeMark(Pins.initialState()), '/p/admin', T0)), false);
+  assert.equal(Pins.hasItems(Pins.wakeItems(s, { ...mark, replies: { [c.id]: 1 } }, '/p/admin', T0)), false, 'other projects do not');
+  // a second answer wakes again; the agent answering clears "awaiting"
+  const again = run(s, { type: 'reply', id: c.id, from: 'human', agent: 'You', message: 'or the star' }).state;
+  assert.deepEqual(Pins.wakeItems(again, mark, '/p/shop', T0).replies[0].messages, ['or the star']);
+  const answered = run(again, { type: 'reply', id: c.id, agent: 'claude-code@shop', message: 'Using Star.' }).state;
+  assert.deepEqual(Pins.list(answered, { status: 'awaiting', scope: 'project', project: '/p/shop' }, T0), []);
+  // reopening a resolved comment is news too
+  let r = run(answered, { type: 'resolve', id: c.id, agent: 'claude-code@shop', note: 'done' }).state;
+  const mark2 = Pins.markDelivered(mark, r, Pins.wakeItems(r, mark, '/p/shop', T0));
+  r = run(r, { type: 'reopen', id: c.id, by: 'You' }).state;
+  assert.deepEqual(Pins.wakeItems(r, mark2, '/p/shop', T0).replies[0].messages, ['reopened the comment']);
+});
+
+test('wake: a comment created after the session started is one item, never also a reply', () => {
+  let s = Pins.initialState();
+  const mark = Pins.wakeMark(s);
+  const c = create(s, { project: '/p/shop' }); s = c.state;
+  const items = Pins.wakeItems(s, mark, '/p/shop', T0);
+  assert.deepEqual([items.pins.length, items.replies.length], [1, 0]);
+  const m2 = Pins.markDelivered(mark, s, items);
+  assert.equal(Pins.hasItems(Pins.wakeItems(s, m2, '/p/shop', T0)), false);
+  const r = run(s, { type: 'reply', id: c.id, from: 'human', agent: 'You', message: 'also this' }).state;
+  assert.equal(Pins.wakeItems(r, m2, '/p/shop', T0).replies.length, 1, 'a later reply on it does wake');
 });

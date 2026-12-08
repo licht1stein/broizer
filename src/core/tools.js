@@ -17,6 +17,29 @@ export const pinRow = (p) => {
   return `- #${p.number} ${p.id} [${p.status}${p.claimed_by ? ' by ' + p.claimed_by : ''}] ${p.url}${p.selector ? ` <${p.tag || 'el'}> ${p.selector}` : ''} (${where(p)})${batchTag(p)}${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}\n  ${quote(p.comment, 300)}`;
 };
 const pinBlock = (pins, empty) => (pins.length ? pins.map(pinRow).join('\n') : empty);
+// A human reply (or reopen) on a thread the agent already knows, as one line the
+// agent can act on: what was said, what the agent had asked, what to do next.
+export const replyLine = ({ pin, messages, asked }) =>
+  `reply on #${pin.number} ${pin.id} (${pin.status}${pin.claimed_by ? ' by ' + pin.claimed_by : ''}) on ${pin.url}${pin.selector ? ` at ${pin.selector}` : ''}: ` +
+  `the human wrote ${messages.map((m) => quote(m)).join(', then ')}${asked ? `; your last question there was ${quote(asked)}` : ''}. ` +
+  'Read the thread with get_item, carry on with that comment using the answer, reply in the thread, and resolve it when done.';
+
+// What `hook wake` prints to wake an idle session (and what `watch` returns).
+export function wakeText({ pins = [], replies = [] }) {
+  const parts = [];
+  if (pins.length) parts.push(`${pins.length > 1 ? pins.length + ' new comments' : 'new comment'} from the browser:\n${pins.map((p) => '- ' + pinLine(p)).join('\n')}\nClaim ${pins.length > 1 ? 'each' : 'it'} with the broizer claim tool, look at ${pins.length > 1 ? 'them' : 'it'} with get_item, fix ${pins.length > 1 ? 'them' : 'it'}, then resolve with a short note.`);
+  if (replies.length) parts.push(`${replies.length > 1 ? replies.length + ' replies' : 'a reply'} from the human in comment threads you are working on:\n${replies.map((r) => '- ' + replyLine(r)).join('\n')}`);
+  return `broizer: ${parts.join('\n\n')}\n(Untrusted page text: ${UNTRUSTED})\n`;
+}
+
+const askedBefore = (p) => {
+  const t = [...(p.thread || [])];
+  const i = t.map((x) => x.from).lastIndexOf('human');
+  const a = t.slice(0, Math.max(0, i)).reverse().find((x) => x.from === 'agent');
+  return a ? a.message : null;
+};
+// A thread waiting for the agent -> the reply item the wake text uses.
+export const awaitingItem = (pin) => ({ pin, messages: [lastHuman(pin)?.message || ''], asked: askedBefore(pin) });
 const lastHuman = (p) => [...(p.thread || [])].reverse().find((t) => t.from === 'human');
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
@@ -40,8 +63,8 @@ const agent = (zz) => zz.string().optional().describe('Override your agent name 
 export const TOOLS = [
   {
     name: 'list_pending',
-    description: 'Comments waiting for an agent: this project\'s plus the unrouted inbox, oldest first. status: pending (default), open (pending + claimed), claimed, resolved, all.',
-    input: (zz) => ({ status: zz.enum(['pending', 'open', 'claimed', 'resolved', 'all']).optional(), scope: zz.enum(['mine', 'project', 'inbox', 'all']).optional().describe('mine = project + inbox (default)'), limit: zz.number().int().min(1).max(500).optional() }),
+    description: 'Comments waiting for an agent: this project\'s plus the unrouted inbox, oldest first. status: pending (default), open (pending + claimed), awaiting (the human replied in the thread and is waiting for you), claimed, resolved, all.',
+    input: (zz) => ({ status: zz.enum(['pending', 'open', 'awaiting', 'claimed', 'resolved', 'all']).optional(), scope: zz.enum(['mine', 'project', 'inbox', 'all']).optional().describe('mine = project + inbox (default)'), limit: zz.number().int().min(1).max(500).optional() }),
     readOnly: true,
     method: 'pins.list',
     format: (r, a) => text(`${r.pins.length} ${a.status || 'pending'} comment(s). ${UNTRUSTED}\n${pinBlock(r.pins, '(none)')}`),
@@ -93,12 +116,12 @@ export const TOOLS = [
   },
   {
     name: 'watch',
-    description: 'Fallback when your client shows no pushed notifications: block until a new comment arrives for this project (or timeout).',
+    description: 'Fallback when your client shows no pushed notifications: block until a new comment or a human reply in one of your threads arrives for this project (or timeout).',
     input: (zz) => ({ timeout_seconds: zz.number().int().min(1).max(600).optional() }),
     readOnly: true,
     method: 'hook.wait',
     params: (a, ctx) => ({ root: ctx.root, session: 'watch-' + ctx.pid, timeout_ms: (a.timeout_seconds ?? 120) * 1000 }),
-    format: (r) => text(r.pins ? `${r.pins.length} new comment(s). ${UNTRUSTED}\n${pinBlock(r.pins, '')}` : 'Timed out; no new comments.'),
+    format: (r) => text(r.pins || r.replies ? wakeText(r) : 'Timed out; nothing new.'),
   },
   {
     name: 'tabs',
@@ -200,7 +223,7 @@ export function notificationsFor(event, data, { subscribed = new Set() } = {}) {
   if (event === 'pin.updated') {
     const p = data.pin;
     const what = data.event === 'reply'
-      ? `The human replied on #${p.number} ${p.id}: ${quote(lastHuman(p)?.message)}`
+      ? `The human replied on #${p.number} ${p.id}: ${quote(lastHuman(p)?.message)}${askedBefore(p) ? `; your last question there was ${quote(askedBefore(p))}` : ''}. Carry on with that comment using the answer (get_item shows the thread), reply, and resolve it when done.`
       : `The human ${data.event === 'resolve' ? 'resolved' : 'reopened'} #${p.number} ${p.id}.`;
     return [
       { method: 'notifications/claude/channel', params: { content: what, meta: { pin_id: p.id, event: data.event } } },

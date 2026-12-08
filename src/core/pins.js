@@ -49,12 +49,24 @@ export function view(pin, now) {
 
 export const get = (state, id, now) => view(state.pins[id], now);
 
+// Thread entries that mean "the human did something": a message or a reopen.
+const humanEntry = (t) => t.from === 'human' || (t.from === 'system' && t.kind === 'reopened');
+const spoken = (p) => (p.thread || []).filter((t) => t.from !== 'system');
+export const activity = (p) => (p.thread || []).filter(humanEntry);
+export function isAwaiting(p) {
+  const said = spoken(p);
+  const last = said[said.length - 1];
+  return !!last && last.from === 'human' && said.some((t) => t.from === 'agent');
+}
+
 const STATUS = {
   pending: (p) => p.status === 'pending',
   claimed: (p) => p.status === 'claimed',
   resolved: (p) => p.status === 'resolved',
   open: (p) => p.status !== 'resolved',
   all: () => true,
+  // a human answered (or reopened) and the agent has not spoken since
+  awaiting: (p) => p.status !== 'resolved' && isAwaiting(p),
 };
 const SCOPE = {
   all: () => true,
@@ -243,7 +255,7 @@ export function effects(e, state, now) {
   return [
     { kind: 'pages', origin: pin.origin, msg: { type: 'pin', pin: publicPin(pin), event: verb } },
     ...(e.type === 'created' ? [{ kind: 'agents', project: pin.project, event: 'pin.created', data: { pin } }, { kind: 'wake', project: pin.project }] : []),
-    ...(e.type === 'adopted' ? [{ kind: 'wake', project: pin.project }] : []),
+    ...(e.type === 'adopted' || byHuman ? [{ kind: 'wake', project: pin.project }] : []),
     ...(byHuman ? [{ kind: 'agents', project: pin.project, event: 'pin.updated', data: { pin, event: verb } }] : []),
     ...(pin.project ? [{ kind: 'mirror', root: pin.project }] : []),
   ];
@@ -271,3 +283,43 @@ export function coalesce(list) {
   }
   return out.map((e) => (e.event === 'pin.batch' && e.data.pins.length === 1 ? { kind: 'agents', project: e.project, event: 'pin.created', data: { pin: e.data.pins[0] } } : e));
 }
+
+// ------------------------------------------------------------ wake hooks
+// A Claude Code session waits (asyncRewake hook) for two kinds of news, each
+// delivered once per session: new comments, and the human's replies or
+// reopens on comments the session already knows (e.g. the answer to a question
+// the agent asked in the thread). `mark` is that session's memory, plain data:
+//   { since: pin count when it first waited, seen: [pin ids], replies: { id: activity count heard } }
+
+export const wakeMark = (state) => ({ since: state.order.length, seen: [], replies: Object.fromEntries(state.order.map((id) => [id, activity(state.pins[id]).length])) });
+
+const toMessage = (t) => (t.from === 'system' ? 'reopened the comment' : t.message);
+const agentBefore = (p, t) => {
+  const i = (p.thread || []).indexOf(t);
+  return [...(p.thread || []).slice(0, i)].reverse().find((x) => x.from === 'agent') || null;
+};
+
+// -> { pins: [new comments], replies: [{ pin, messages, asked }] }
+export function wakeItems(state, mark, project, now) {
+  const newer = new Set(state.order.slice(mark.since));
+  const seen = new Set(mark.seen);
+  const pins = list(state, { status: 'pending', scope: 'mine', project, limit: 1000 }, now).filter((p) => newer.has(p.id) && !seen.has(p.id));
+  const fresh = new Set(pins.map((p) => p.id));
+  const replies = [];
+  for (const id of state.order) {
+    const pin = get(state, id, now);
+    if (!pin || fresh.has(id) || pin.project !== project || mark.replies[id] === undefined) continue;
+    const news = activity(pin).slice(mark.replies[id]);
+    if (!news.length) continue;
+    replies.push({ pin, messages: news.map(toMessage), asked: (agentBefore(pin, news[0]) || {}).message || null });
+  }
+  return { pins, replies };
+}
+
+export const markDelivered = (mark, state, items) => ({
+  ...mark,
+  seen: [...mark.seen, ...items.pins.map((p) => p.id)],
+  replies: { ...mark.replies, ...Object.fromEntries([...items.pins, ...items.replies.map((r) => r.pin)].map((p) => [p.id, activity(state.pins[p.id]).length])) },
+});
+
+export const hasItems = (items) => items.pins.length + items.replies.length > 0;

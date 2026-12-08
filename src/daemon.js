@@ -77,7 +77,7 @@ export async function startDaemon(opts = {}) {
   const sse = new Set(); // { res, origin, tab }
   const cmds = new Map(); // live-tab command id -> { resolve, reject, timer, origin }
   const waiters = new Map(); // hook session id -> { project, resolve }
-  const woken = new Map(); // hook session id -> { since: pin count at first wait, seen: Set<pin id> }
+  const woken = new Map(); // hook session id -> Pins.wakeMark (what it has heard)
   let baseUrl = '';
 
   const route = (origin) => routeOrigin(projects, origin, origin && isLoopbackOrigin(origin) ? cwdFor(portOf(origin)) : null);
@@ -105,22 +105,18 @@ export async function startDaemon(opts = {}) {
       s.res.write(`data: ${JSON.stringify({ type: 'agents', agents: [...new Set(agentNames(project))] })}\n\n`);
     }
   }
-  // Pending pins a hook session has not been woken for yet.
-  // (since = how many pins existed when the session first waited.)
-  const unseen = (sid, project) => {
-    const w = woken.get(sid);
-    const newer = new Set(store.state.order.slice(w.since));
-    return store.list({ status: 'pending', scope: 'mine', project, limit: 1000 }).filter((p) => newer.has(p.id) && !w.seen.has(p.id));
-  };
-  const deliver = (sid, pins) => { for (const p of pins) woken.get(sid).seen.add(p.id); };
+  // What a waiting hook session has not heard yet: new comments and the human's
+  // replies/reopens on threads it knows (the answer to the agent's question).
+  const unseen = (sid, project) => Pins.wakeItems(store.state, woken.get(sid), project, now());
+  const deliver = (sid, items) => woken.set(sid, Pins.markDelivered(woken.get(sid), store.state, items));
   function wake(project) {
     for (const [sid, w] of waiters) {
       if (project && w.project !== project) continue;
-      const pins = unseen(sid, w.project);
-      if (!pins.length) continue;
+      const items = unseen(sid, w.project);
+      if (!Pins.hasItems(items)) continue;
       waiters.delete(sid);
-      deliver(sid, pins);
-      w.resolve({ pins });
+      deliver(sid, items);
+      w.resolve(items);
     }
   }
   const EFFECTS = {
@@ -311,12 +307,12 @@ export async function startDaemon(opts = {}) {
       // One waiter per hook session id; a newer one supersedes the older.
       const sid = String(p.session || conn.meta?.id || newId('s'));
       const project = path.resolve(String(p.root || conn.meta?.project || ''));
-      if (!woken.has(sid)) woken.set(sid, { since: store.state.order.length, seen: new Set() });
+      if (!woken.has(sid)) woken.set(sid, Pins.wakeMark(store.state));
       waiters.get(sid)?.resolve({ superseded: true });
       waiters.delete(sid);
       // Comments that arrived while this session was busy wake it at once.
       const missed = unseen(sid, project);
-      if (missed.length) { deliver(sid, missed); return { pins: missed }; }
+      if (Pins.hasItems(missed)) { deliver(sid, missed); return missed; }
       return new Promise((resolve) => {
         const timer = setTimeout(() => { if (waiters.get(sid) === w) waiters.delete(sid); resolve({ timeout: true }); }, Math.min(Number(p.timeout_ms) || 3600000, 86400000));
         const w = { project, resolve: (v) => { clearTimeout(timer); resolve(v); } };
