@@ -29,6 +29,21 @@ async function setValue(ctx, loc, value) {
   return loc.fill(String(value ?? ''), { timeout: ctx.timeout });
 }
 
+// submit: true after filling. Enter submits from a text input, but not from a
+// select, checkbox, file input or textarea (where it adds a newline): there,
+// submit the element's form the way a submit button would (with validation).
+const TYPING = /^(text|email|password|search|tel|url|number|date|datetime-local|month|week|time)$/i;
+async function submitFrom(ctx, loc) {
+  const viaForm = await loc.evaluate((e, typing) => {
+    if (e.tagName === 'INPUT' && new RegExp(typing, 'i').test(e.type || 'text')) return false;
+    const f = e.form || e.closest('form');
+    if (!f) return false;
+    f.requestSubmit();
+    return true;
+  }, TYPING.source).catch(() => false);
+  if (!viaForm) await loc.press('Enter', { timeout: ctx.timeout });
+}
+
 export const RUN = {
   async goto(ctx, a) { await ctx.page.goto(a.url, { waitUntil: 'domcontentloaded', timeout: ctx.timeout }); },
   async back(ctx) { await ctx.page.goBack({ waitUntil: 'domcontentloaded', timeout: ctx.timeout }); },
@@ -94,10 +109,10 @@ export const RUN = {
     for (const f of fields) {
       const t = targetOf(f) || (f.name ? { by: 'label', label: f.name } : null);
       if (!t) throw new Error('each field needs ref, label, role+name, placeholder or selector');
-      last = await ctx.locate(t, 'type');
+      last = await ctx.locate(t, 'fill');
       await setValue(ctx, last, f.value ?? f.text ?? '');
     }
-    if (a.submit) await last.press('Enter', { timeout: ctx.timeout });
+    if (a.submit) await submitFrom(ctx, last);
   },
 
   async type(ctx, a) {

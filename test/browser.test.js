@@ -145,3 +145,10 @@ test('browser: forms, upload, dialogs, popups, slow content, SPA routes, iframes
   assert.match(back.text, /reopened at http:\/\/localhost:\d+\/lab\.html/);
   await b('close');
 });
+
+test('browser: fill submit:true submits from a select, checkbox or file input too', { skip, timeout: 60000 }, async (t) => {
+  const { b, origin } = await setup(t);
+  await b('goto', { url: origin + '/lab.html' });
+  const sub = await b('fill', { fields: [{ label: 'Email', value: 'bob@example.com' }, { label: 'I agree', value: true }, { label: 'Plan', value: 'pro' }], submit: true });
+  assert.match(sub.text, /Signed up bob@example.com on pro \(terms ok\)/);
+});
