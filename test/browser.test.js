@@ -47,6 +47,10 @@ test('browser: refs, targets by text/label, diff, errors, pins, Stop', { skip, t
   const clicked = await b('click', { text: 'console.error' });
   assert.match(clicked.text, /New errors and warnings[\s\S]*Saving failed/);
   assert.doesNotMatch(clicked.text, /should-be-scrubbed/, 'console text is scrubbed');
+  await b('goto', { url: origin + '/' });   // leaving the page aborts the client's /live stream
+  const net = await b('network');
+  assert.match(net.text, /GET http:\/\/localhost/, 'the site\'s own requests are listed');
+  assert.doesNotMatch(net.text, new RegExp(d.base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'broizer\'s own client traffic is not in the network log');
   const shot = await b('screenshot');
   assert.ok(shot.image && Buffer.from(shot.image, 'base64').subarray(1, 4).toString() === 'PNG');
   await assert.rejects(b('click', {}), /needs a target/);

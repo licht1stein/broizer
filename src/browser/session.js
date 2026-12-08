@@ -52,8 +52,9 @@ const firstLine = (e) => String(e?.message || e).split('\n')[0].replace(/^\w+\.\
 export class Browsers {
   // initScript(sessionName, token) -> JS injected into every page
   // pinsFor(url) -> open pins on that page
-  constructor({ initScript, pinsFor = () => [], onState = () => {}, allowRunCode = false, launch = null, env = process.env } = {}) {
+  constructor({ initScript, pinsFor = () => [], onState = () => {}, allowRunCode = false, launch = null, env = process.env, ownBase = () => '' } = {}) {
     this.sessions = new Map();
+    this.ownBase = ownBase;   // () => the daemon's own origin; the page client's traffic to it is not the site's traffic
     this.initScript = initScript;
     this.pinsFor = pinsFor;
     this.onState = onState;
@@ -125,6 +126,8 @@ export class Browsers {
       (pol.accept ? d.accept(answer) : d.dismiss()).catch(() => {});
     });
     const req = (r) => {
+      const own = this.ownBase();
+      if (own && String(r.url || '').startsWith(own)) return;   // broizer's own /live, /events, t.js: not the agent's business (and carries a ticket)
       s.requests.push({ ...r, url: scrubString(String(r.url || '')) });
       if (s.requests.length > 2000) { s.requests.splice(0, 1000); s.reqCursor = Math.max(0, s.reqCursor - 1000); }
     };

@@ -85,6 +85,7 @@ export async function startDaemon(opts = {}) {
   const initScript = (session, token) => `window.__BROIZER_CONFIG = ${JSON.stringify({ base: baseUrl, k: token, session, capture: 'pins' })};\n` + fs.readFileSync(CLIENT_PATH, 'utf8');
   const browsers = new Browsers({
     initScript,
+    ownBase: () => baseUrl,
     pinsFor: (url) => store.list({ status: 'open', pageKey: pageKey(url), limit: 1000 }),
     onState: () => broadcastAgents(),
     allowRunCode: opts.allowRunCode ?? process.env.BROIZER_ALLOW_RUN_CODE === '1',
