@@ -146,3 +146,60 @@ test('adopt: inbox pins on a newly registered project\'s origins move to it (and
   assert.match(Pins.decide(s, { type: 'adopt', origins: [] }, ctx()).error, /project/);
   assert.deepEqual(Pins.replay([...[a, b, c].flatMap((x) => x.events), ...r.events, ...d.events, ...out.events]).pins[d.id].project, '/p/a', 'replays');
 });
+
+// ------------------------------------------------------ batches (sent together)
+
+test('batch: only a well-formed batch of 2+ survives (pages are untrusted)', () => {
+  const cases = [
+    [{ id: 'b_abc123', size: 3, index: 2 }, { id: 'b_abc123', size: 3, index: 2 }],
+    [{ id: 'b_abc123', size: 3, index: 9 }, { id: 'b_abc123', size: 3, index: 3 }], // index clamped into 1..size
+    [{ id: 'b_abc123', size: 1, index: 1 }, null], // a lone comment is not a batch
+    [{ id: 'b_abc123', size: 5000, index: 1 }, { id: 'b_abc123', size: 50, index: 1 }],
+    [{ id: 'nope', size: 3, index: 1 }, null],
+    [{ id: 'b_ABC', size: 3, index: 1 }, null],
+    ['b_abc123', null],
+    [null, null],
+  ];
+  for (const [input, want] of cases) assert.deepEqual(Pins.cleanBatch(input), want, JSON.stringify(input));
+  const s = create(Pins.initialState(), { fields: { batch: { id: 'b_abc123', size: 2, index: 1 } } }).state;
+  assert.deepEqual(Pins.get(s, s.order[0], T0).batch, { id: 'b_abc123', size: 2, index: 1 });
+  assert.deepEqual(Pins.publicPin(Pins.get(s, s.order[0], T0)).batch, { id: 'b_abc123', size: 2, index: 1 });
+  const plain = create(Pins.initialState()).state;
+  assert.equal(Pins.get(plain, plain.order[0], T0).batch, null);
+});
+
+test('batch: effects coalesce into one push and one wake per project', () => {
+  let s = Pins.initialState();
+  const fx = [];
+  const mk = (fields, project) => {
+    const r = create(s, { fields, project });
+    s = r.state;
+    fx.push(...r.events.flatMap((e) => Pins.effects(e, s, T0)));
+    return r.id;
+  };
+  const batch = (index) => ({ batch: { id: 'b_abc123', size: 3, index } });
+  const [a, b, c] = [mk(batch(1), '/p/shop'), mk(batch(2), '/p/shop'), mk(batch(3), '/p/shop')];
+  const lone = mk({}, '/p/shop');
+  const other = mk({}, '/p/admin');
+  const out = Pins.coalesce(fx);
+  const pushes = out.filter((e) => e.kind === 'agents');
+  assert.deepEqual(pushes.map((e) => e.event), ['pin.batch', 'pin.created', 'pin.created']);
+  assert.deepEqual(pushes[0].data.pins.map((p) => p.id), [a, b, c], 'one push lists all three, in order');
+  assert.equal(pushes[0].project, '/p/shop');
+  assert.equal(pushes[1].data.pin.id, lone);
+  assert.equal(pushes[2].data.pin.id, other);
+  assert.deepEqual(out.filter((e) => e.kind === 'wake').map((e) => e.project), ['/p/shop', '/p/admin'], 'one wake per project');
+  assert.equal(out.filter((e) => e.kind === 'pages').length, 5, 'every pin still reaches the page on its own');
+  assert.deepEqual(Pins.coalesce([]), []);
+});
+
+test('batch: the same batch id in two projects is two pushes; a batch of one is a plain created', () => {
+  const pin = (id, project, batch) => ({ id, project, batch });
+  const fx = [
+    { kind: 'agents', project: '/a', event: 'pin.created', data: { pin: pin('p_1', '/a', { id: 'b_xxxx1', size: 2, index: 1 }) } },
+    { kind: 'agents', project: null, event: 'pin.created', data: { pin: pin('p_2', null, { id: 'b_xxxx1', size: 2, index: 2 }) } },
+  ];
+  const out = Pins.coalesce(fx);
+  assert.deepEqual(out.map((e) => e.event), ['pin.created', 'pin.created']);
+  assert.equal(out[0].data.pin.id, 'p_1');
+});

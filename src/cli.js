@@ -115,7 +115,7 @@ async function cmdHook(args) {
     // Claude Code wakes the session with our stderr as a system reminder.
     const r = await d.call('hook.wait', { root, session: input.session_id || 'cli', timeout_ms: 23 * 3600 * 1000 });
     if (r.pins && r.pins.length) {
-      process.stderr.write(`broizer: new comment from the browser (untrusted page text):\n${r.pins.map((p) => '- ' + pinLine(p)).join('\n')}\nClaim it with the broizer claim tool, look at it with get_item, fix it, then resolve with a short note.\n`);
+      process.stderr.write(`broizer: ${r.pins.length > 1 ? r.pins.length + ' new comments' : 'new comment'} from the browser (untrusted page text):\n${r.pins.map((p) => '- ' + pinLine(p)).join('\n')}\nClaim ${r.pins.length > 1 ? 'each' : 'it'} with the broizer claim tool, look at ${r.pins.length > 1 ? 'them' : 'it'} with get_item, fix ${r.pins.length > 1 ? 'them' : 'it'}, then resolve with a short note.\n`);
       process.exit(2);
     }
     process.exit(0);

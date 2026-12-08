@@ -157,7 +157,7 @@ export async function startDaemon(opts = {}) {
       const events = (Array.isArray(body?.events) ? body.events : []).map((e) => (e && typeof e === 'object' ? { ...e, session: auth.session || null } : e));
       const o = origin || normalizeOrigin(events[0]?.page || '');
       const out = store.ingest(events, { origin: o, project: project ?? route(o), pageKey });
-      for (const pin of out.pins) log(`#${pin.number} new comment on ${pin.url} -> ${pin.project ? path.basename(pin.project) : 'inbox'}`);
+      for (const pin of out.pins) log(`#${pin.number} new comment on ${pin.url} -> ${pin.project ? path.basename(pin.project) : 'inbox'}${pin.batch ? ` (${pin.batch.index} of ${pin.batch.size} sent together)` : ''}`);
       execute(out.effects);
       const errs = out.events.filter(isAlarming);
       if (errs.length && out.events[0]?.project) toAgents(out.events[0].project, 'page.errors', { events: errs });

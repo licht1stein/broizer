@@ -89,3 +89,37 @@ test('connectDaemon finds the daemon via daemon.json when the client env compute
   assert.ok(c, 'connected through the advertised socket');
   c.close?.(); c.socket?.destroy?.(); c.destroy?.();
 });
+
+test('broizer mcp: three comments sent together arrive as ONE channel push listing all of them', async (t) => {
+  const base = tmpDir('tt-shim3');
+  const shop = project(base, 'shop', { origins: ['http://localhost:3000'] });
+  const d = await daemon();
+  const client = new Client({ name: 'claude-code', version: '1.0' });
+  const got = [];
+  client.fallbackNotificationHandler = async (n) => got.push(n);
+  client.setNotificationHandler(LoggingMessageNotificationSchema, async (n) => got.push(n));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd: shop, env: { ...process.env, BROIZER_HOME: d.home, BROIZER_PORT: String(d.port) }, stderr: 'ignore' }));
+  t.after(async () => { await client.close(); await d.close(); });
+  await until(async () => (await (await fetch(d.base + '/health')).json()).agents === 1);
+
+  const batch = (index) => ({ id: 'b_abc123', size: 3, index });
+  await post(d.base, '/events', { events: [1, 2, 3].map((i) => pinEvent({ comment: `Issue number ${i}`, selector: `#el${i}`, batch: batch(i) })) }, { origin: 'http://localhost:3000' });
+  await until(() => got.some((n) => n.method === 'notifications/claude/channel'));
+  await new Promise((r) => setTimeout(r, 300));
+  const channel = got.filter((n) => n.method === 'notifications/claude/channel');
+  assert.equal(channel.length, 1, 'one push, not three');
+  assert.match(channel[0].params.content, /3 new comments sent together/);
+  for (const i of [1, 2, 3]) assert.match(channel[0].params.content, new RegExp(`Issue number ${i}`));
+  const ids = channel[0].params.meta.pin_ids.split(',');
+  assert.equal(ids.length, 3);
+  assert.equal(got.filter((n) => n.method === 'notifications/message').length, 1);
+
+  // each is still its own thread: claim, reply and resolve them one by one
+  await client.callTool({ name: 'claim', arguments: { id: ids[1] } });
+  await client.callTool({ name: 'resolve', arguments: { id: ids[1], note: 'done' } });
+  const open = (await client.callTool({ name: 'list_pending', arguments: {} })).content[0].text;
+  assert.match(open, /^1 pending|^2 pending/);
+  assert.match(open, /Issue number 1/);
+  assert.doesNotMatch(open, /Issue number 2/);
+  assert.match(open, /\[3 of 3 sent together\]/);
+});

@@ -24,6 +24,7 @@ export function pendingMarkdown(open, at) {
   if (!open.length) lines.push('_Nothing open._');
   for (const p of open) {
     lines.push(`## #${p.number} ${p.id} (${p.status}${p.claimed_by ? ' by ' + p.claimed_by : ''})`, '');
+    if (p.batch) lines.push(`- sent together: ${p.batch.index} of ${p.batch.size} (batch ${p.batch.id})`);
     lines.push(`- page: \`${tick(p.url)}\``, `- element: \`${tick(p.selector || '(page)')}\``, `- file: pins/${p.id}.json`, '');
     lines.push('```text', String(p.comment || '').replace(/```/g, "'''"), '```', '');
   }

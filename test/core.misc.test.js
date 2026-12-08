@@ -202,3 +202,19 @@ test('chromeArgs: BROIZER_CHROME_ARGS split into flags', () => {
   assert.deepEqual(chromeArgs({}), []);
   assert.deepEqual(chromeArgs({ BROIZER_CHROME_ARGS: '  --force-device-scale-factor=2\t--window-position=0,0 ' }), ['--force-device-scale-factor=2', '--window-position=0,0']);
 });
+
+test('tools: a batch is one notification listing every comment, each with its id', () => {
+  const mk = (n, project = '/p/shop') => ({ id: `p_abcdef0${n}`, number: n, url: 'http://localhost:3000/', selector: `#el${n}`, comment: `Fix ${n}`, project, status: 'pending', thread: [], batch: { id: 'b_abc123', size: 3, index: n } });
+  const pins = [mk(1), mk(2), mk(3)];
+  const n = notificationsFor('pin.batch', { batch: 'b_abc123', pins }, { subscribed: new Set(['broizer://pins/pending']) });
+  assert.deepEqual(n.map((x) => x.method), ['notifications/claude/channel', 'notifications/message', 'notifications/resources/list_changed', 'notifications/resources/updated']);
+  const c = n[0].params;
+  assert.match(c.content, /3 new comments sent together/);
+  for (const p of pins) assert.ok(c.content.includes(p.id) && c.content.includes(`"Fix ${p.number}"`));
+  assert.match(c.content, /\[2 of 3 sent together\]/);
+  assert.equal(c.meta.count, '3');
+  assert.equal(c.meta.pin_ids, pins.map((p) => p.id).join(','));
+  for (const k of Object.keys(c.meta)) assert.match(k, /^[A-Za-z0-9_]+$/);
+  assert.match(notificationsFor('pin.batch', { batch: 'b_abc123', pins: [mk(1, null)] })[0].params.content, /inbox/);
+  assert.match(pinRow(pins[1]), /\[2 of 3 sent together\]/);
+});

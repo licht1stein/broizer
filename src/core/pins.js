@@ -22,12 +22,21 @@ const clampInt = (v, lo, hi, d) => {
 const iso = (ms) => new Date(ms).toISOString();
 const text = (s) => String(s ?? '').slice(0, MAX_TEXT);
 
+// Comments sent together from one page action carry { id, size, index }.
+// Pages are untrusted, so only a well-formed one with 2+ comments survives.
+export const BATCH_ID_RE = /^b_[a-z0-9]{4,40}$/;
+export function cleanBatch(b) {
+  if (!b || typeof b !== 'object' || !BATCH_ID_RE.test(b.id)) return null;
+  const size = clampInt(b.size, 1, 50, 1);
+  return size > 1 ? { id: b.id, size, index: clampInt(b.index, 1, size, 1) } : null;
+}
+
 // ------------------------------------------------------------------ reads
 
 // What a page may see of a pin: no local paths, no other projects' data.
 export const publicPin = (p) => p && {
   id: p.id, number: p.number, status: p.status, comment: p.comment, url: p.url, page_key: p.page_key, selector: p.selector, tag: p.tag,
-  anchor: p.anchor, region: p.region, text: p.text, created_at: p.created_at, claimed_by: p.claimed_by, resolved_by: p.resolved_by, thread: p.thread, session: p.session || null, rev: p.rev || 0,
+  anchor: p.anchor, region: p.region, text: p.text, batch: p.batch || null, created_at: p.created_at, claimed_by: p.claimed_by, resolved_by: p.resolved_by, thread: p.thread, session: p.session || null, rev: p.rev || 0,
 };
 
 // Effective status: a claim whose lease ran out is pending again.
@@ -88,6 +97,7 @@ const COMMANDS = {
       project: c.project || null,
       page_key: c.pageKey || null,
       comment: text(fields.comment),
+      batch: cleanBatch(fields.batch),
       number: nextNumber(state, c.origin || null),
       status: 'pending',
       created_at: at,
@@ -237,4 +247,27 @@ export function effects(e, state, now) {
     ...(byHuman ? [{ kind: 'agents', project: pin.project, event: 'pin.updated', data: { pin, event: verb } }] : []),
     ...(pin.project ? [{ kind: 'mirror', root: pin.project }] : []),
   ];
+}
+
+// Several pins created by one page action (same batch id, same project) reach
+// the agent as ONE push, and one wake per project; a lone pin is unchanged.
+//   { kind: 'agents', project, event: 'pin.batch', data: { batch, pins } }
+export function coalesce(list) {
+  const out = [];
+  const batches = new Map();
+  for (const e of list) {
+    const pin = e.kind === 'agents' && e.event === 'pin.created' ? e.data.pin : null;
+    if (pin && pin.batch) {
+      const key = `${e.project}\0${pin.batch.id}`;
+      const hit = batches.get(key);
+      if (hit) { hit.data.pins.push(pin); continue; }
+      const g = { kind: 'agents', project: e.project, event: 'pin.batch', data: { batch: pin.batch.id, pins: [pin] } };
+      batches.set(key, g);
+      out.push(g);
+      continue;
+    }
+    if (e.kind === 'wake' && out.some((o) => o.kind === 'wake' && o.project === e.project)) continue;
+    out.push(e);
+  }
+  return out.map((e) => (e.event === 'pin.batch' && e.data.pins.length === 1 ? { kind: 'agents', project: e.project, event: 'pin.created', data: { pin: e.data.pins[0] } } : e));
 }

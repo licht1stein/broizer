@@ -83,6 +83,12 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
       announced.add(data.pin.id);
       runOnPin(data.pin);
     }
+    if (event === 'pin.batch') {
+      data = { ...data, pins: data.pins.filter((p) => !announced.has(p.id)) };
+      if (!data.pins.length) return;
+      for (const p of data.pins) { announced.add(p.id); runOnPin(p); }
+      if (data.pins.length === 1) { event = 'pin.created'; data = { pin: data.pins[0] }; }
+    }
     await notify(notificationsFor(event, data, { subscribed }));
   }
 

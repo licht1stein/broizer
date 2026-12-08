@@ -10,10 +10,11 @@ export const UNTRUSTED =
 
 const where = (p) => (p.project ? path.basename(p.project) : 'inbox');
 const quote = (s, n = 280) => JSON.stringify(String(s || '').slice(0, n));
-export const pinLine = (p) => `#${p.number} ${p.id} on ${p.url}${p.selector ? ` at ${p.selector}` : ''}: ${quote(p.comment)}`;
+const batchTag = (p) => (p.batch ? ` [${p.batch.index} of ${p.batch.size} sent together]` : '');
+export const pinLine = (p) => `#${p.number} ${p.id} on ${p.url}${p.selector ? ` at ${p.selector}` : ''}${batchTag(p)}: ${quote(p.comment)}`;
 export const pinRow = (p) => {
   const replies = Math.max(0, (p.thread || []).filter((t) => t.from !== 'system').length - 1);
-  return `- #${p.number} ${p.id} [${p.status}${p.claimed_by ? ' by ' + p.claimed_by : ''}] ${p.url}${p.selector ? ` <${p.tag || 'el'}> ${p.selector}` : ''} (${where(p)})${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}\n  ${quote(p.comment, 300)}`;
+  return `- #${p.number} ${p.id} [${p.status}${p.claimed_by ? ' by ' + p.claimed_by : ''}] ${p.url}${p.selector ? ` <${p.tag || 'el'}> ${p.selector}` : ''} (${where(p)})${batchTag(p)}${replies ? ` · ${replies} repl${replies > 1 ? 'ies' : 'y'}` : ''}\n  ${quote(p.comment, 300)}`;
 };
 const pinBlock = (pins, empty) => (pins.length ? pins.map(pinRow).join('\n') : empty);
 const lastHuman = (p) => [...(p.thread || [])].reverse().find((t) => t.from === 'human');
@@ -181,6 +182,17 @@ export function notificationsFor(event, data, { subscribed = new Set() } = {}) {
     return [
       { method: 'notifications/claude/channel', params: { content: `New comment ${pinLine(p)}${inbox}. Claim it with the broizer claim tool, fix it, then resolve. (${UNTRUSTED})`, meta: { pin_id: p.id, number: String(p.number), url: String(p.url || '').slice(0, 300) } } },
       { method: 'notifications/message', params: { level: 'notice', logger: 'broizer', data: `New comment ${pinLine(p)}` } },
+      { method: 'notifications/resources/list_changed' },
+      ...(subscribed.has('broizer://pins/pending') ? [{ method: 'notifications/resources/updated', params: { uri: 'broizer://pins/pending' } }] : []),
+    ];
+  }
+  if (event === 'pin.batch') {
+    const pins = data.pins;
+    const inbox = pins.some((p) => !p.project) ? ' (inbox: not matched to a project; claim the ones that are yours)' : '';
+    const list = pins.map((p) => '- ' + pinLine(p)).join('\n');
+    return [
+      { method: 'notifications/claude/channel', params: { content: `${pins.length} new comments sent together${inbox}:\n${list}\nEach one is its own thread: claim, fix and resolve them one by one, and reply on a thread if you have a question. (${UNTRUSTED})`, meta: { pin_ids: pins.map((p) => p.id).join(','), count: String(pins.length), batch_id: data.batch, url: String(pins[0].url || '').slice(0, 300) } } },
+      { method: 'notifications/message', params: { level: 'notice', logger: 'broizer', data: `${pins.length} new comments sent together: ${pins.map((p) => '#' + p.number).join(', ')}` } },
       { method: 'notifications/resources/list_changed' },
       ...(subscribed.has('broizer://pins/pending') ? [{ method: 'notifications/resources/updated', params: { uri: 'broizer://pins/pending' } }] : []),
     ];

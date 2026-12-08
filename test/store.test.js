@@ -71,3 +71,24 @@ test('mirror writes .feedback/ in the project root', () => {
   assert.match(fs.readFileSync(path.join(dir, 'PENDING.md'), 'utf8'), /Nothing open/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'pins', pin.id + '.json'), 'utf8')).status, 'resolved');
 });
+
+test('ingest: comments sent together become one push, but stay separate pins', () => {
+  const { store } = setup();
+  const batch = (index) => ({ id: 'b_abc123', size: 3, index });
+  const r = store.ingest([1, 2, 3].map((i) => pinEvent({ comment: `c${i}`, batch: batch(i) })), { origin: 'http://localhost:3000', project: '/p/shop', pageKey: pk });
+  assert.equal(r.pins.length, 3);
+  assert.deepEqual(r.pins.map((p) => [p.number, p.batch.index]), [[1, 1], [2, 2], [3, 3]]);
+  const pushes = r.effects.filter((e) => e.kind === 'agents');
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].event, 'pin.batch');
+  assert.deepEqual(pushes[0].data.pins.map((p) => p.comment), ['c1', 'c2', 'c3']);
+  assert.equal(r.effects.filter((e) => e.kind === 'wake').length, 1);
+  assert.equal(r.effects.filter((e) => e.kind === 'pages').length, 3);
+  // each pin has its own thread: claim and resolve one, the others stay open
+  store.dispatch({ type: 'claim', id: r.pins[0].id, agent: 'x' });
+  store.dispatch({ type: 'resolve', id: r.pins[0].id, agent: 'x' });
+  assert.deepEqual(store.list({ status: 'open' }).map((p) => p.comment), ['c2', 'c3']);
+  // a forged batch tag is dropped
+  const f = store.ingest([pinEvent({ batch: { id: '../x', size: 9, index: 1 } })], { origin: 'http://localhost:3000', pageKey: pk });
+  assert.equal(f.pins[0].batch, null);
+});

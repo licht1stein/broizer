@@ -99,7 +99,7 @@ export function openStore(dir, { now = Date.now, id = newId, mirror = true, fs =
         rejected: b.rejected,
         pins: created.map((r) => r.pin),
         events: b.events,
-        effects: created.flatMap((r) => r.effects),
+        effects: Pins.coalesce(created.flatMap((r) => r.effects)),
       };
     },
     recent: (q) => T.query(window, q),
