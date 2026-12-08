@@ -61,11 +61,20 @@ async function main() {
   await page.send('Input.insertText', { text: 'The Save label is cut off. Make the button wide enough for "Save changes".' });
   await shot(page, 'new-comment.png');
   const t0 = Date.now();
-  await page.key('Enter', 'Enter', 13, 2);
+  await page.key('Enter', 'Enter', 13, 0); // Enter saves the comment as a draft ...
+  await sleep(300);
+  assert.equal(await page.evaluate('window.__broizer.ui.drafts().length'), 1, 'Enter saves a draft');
+  assert.equal(await page.evaluate('window.__broizer.ui.mode()'), true, '... and comment mode stays on for the next click');
+  assert.match(await page.evaluate('window.__broizer.ui.sendLabel()'), /Send \(1\)/, 'the Send button counts it');
+  await sleep(300);
+  assert.equal(A.pushed.filter((n) => n.method === 'notifications/claude/channel').length, 0, 'nothing is sent by saving');
+  await page.key('Enter', 'Enter', 13, 10); // Ctrl+Shift+Enter sends everything
   const pushed = await until(() => A.pushed.find((n) => n.method === 'notifications/claude/channel'), 5000, 'channel push to agent A');
   const pinId = pushed.params.meta.pin_id;
+  await page.evaluate(`window.__broizer.ui.open(${JSON.stringify(pinId)})`); // the thread bubble, to follow the agent live
+  await sleep(500);
   assert.equal(pushed.params.meta.count, undefined, 'a single comment is a plain push, not a batch');
-  assert.equal(await page.evaluate('window.__broizer.ui.mode()'), false, 'one comment, one send: comment mode is off again, as before');
+  assert.equal(await page.evaluate('window.__broizer.ui.mode()'), false, 'after Send, comment mode is off and the drafts are gone');
   step(`human pinned the Save button via comment mode; agent A got notifications/claude/channel in ${pushed.at - t0} ms (no polling): ${pushed.params.content.slice(0, 90)}…`);
   assert.ok(A.pushed.some((n) => n.method === 'notifications/message'), 'logging notification');
   assert.ok(A.pushed.some((n) => n.method === 'notifications/resources/updated'), 'resource updated');
@@ -87,7 +96,7 @@ async function main() {
 
   // human answers in the bubble -> pushed back to the agent
   await page.send('Input.insertText', { text: 'Yes, same height please.' });
-  await page.key('Enter', 'Enter', 13, 2);
+  await page.key('Enter', 'Enter', 13, 0); // plain Enter posts a reply
   const back = await until(() => A.pushed.find((n) => n.method === 'notifications/claude/channel' && n.params.meta?.event === 'reply'), 4000, 'human reply pushed');
   step(`human replied in the bubble; pushed to the agent: ${back.params.content.slice(0, 70)}…`);
   await A.call('resolve', { id: pinId, note: 'Set min-width: 140px on .save and matched the Cancel height.' });
@@ -103,7 +112,11 @@ async function main() {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: card.x2, y: card.y2, button: 'left', clickCount: 1 });
   await sleep(200);
   await page.send('Input.insertText', { text: 'These buttons feel cramped; add more spacing between them.' });
-  await page.key('Enter', 'Enter', 13, 2);
+  await page.key('Enter', 'Enter', 13, 0);
+  await sleep(200);
+  const sendBtn = await page.evaluate('window.__broizer.ui.rect("send")');
+  assert.ok(sendBtn.visible, 'the Send button is always in the cluster');
+  await page.click(sendBtn.cx, sendBtn.cy); // ... or click Send (1)
   const second = await until(() => A.pushed.filter((n) => n.method === 'notifications/claude/channel' && n.params.meta?.number === '2')[0], 4000, 'region pin push');
   await page.key('Escape', 'Escape', 27);
   await page.evaluate('window.__broizer.ui.panel(true)');
@@ -134,20 +147,31 @@ async function main() {
   const channelPushes = () => A.pushed.filter((n) => n.method === 'notifications/claude/channel').length;
   const pushesBefore = channelPushes();
   await page.key('Escape', 'Escape', 27); // close the open thread bubble
-  await page.key('c', 'KeyC', 67, 0, 'c');
-  for (let i = 0; i < 3; i++) {
+  const addDraft = async (i, save = true) => {
     await page.click(els[i].x, els[i].y);
     await sleep(150);
     await page.send('Input.insertText', { text: words[i] });
-  }
+    if (save) { await page.key('Enter', 'Enter', 13, 0); await sleep(120); }
+  };
+  await page.key('c', 'KeyC', 67, 0, 'c');
+  await addDraft(0);
+  await addDraft(1);
+  await addDraft(2, false); // the third one's composer stays open for the screenshot
   assert.equal(await ui('mode()'), true, 'comment mode stays on after each comment');
   assert.deepEqual((await ui('drafts()')).map((d) => [d.number, d.text]), words.map((w, i) => [i + 1, w]));
+  assert.match(await ui('sendLabel()'), /Send \(3\)/, 'the Send button shows the counter');
+  assert.equal((await ui('markerStyle("' + (await ui('drafts()'))[0].id + '")')).text, 'D1', 'draft pins are D1, D2, ... so they never collide with real pin numbers');
   await sleep(400);
   assert.equal(channelPushes(), pushesBefore, 'drafts stay in the page until you send');
   await shot(page, 'batch-drafts.png');
+  await page.key('Enter', 'Enter', 13, 0);
+  await sleep(200);
+  assert.equal(await rect('bubble'), null, 'Enter saved it and closed the composer');
+  assert.equal(await ui('mode()'), true);
   // edit draft 1, remove draft 2
   await clickOn('draft1');
   await page.send('Input.insertText', { text: ' (edited)' });
+  await page.key('Enter', 'Enter', 13, 0);
   await clickOn('draft2');
   await clickOn('trash');
   assert.deepEqual((await ui('drafts()')).map((d) => [d.number, d.text]), [[1, words[0] + ' (edited)'], [2, words[2]]], 'drafts can be edited and removed; numbering follows');
@@ -164,14 +188,10 @@ async function main() {
   assert.equal((await ui('drafts()')).length, 0, 'confirmed discard removes them');
   assert.equal(channelPushes(), pushesBefore, 'nothing was sent');
 
-  // now three comments sent with one keystroke: ONE push listing all three
+  // now three comments sent with one shortcut: ONE push listing all three
   await page.key('c', 'KeyC', 67, 0, 'c');
-  for (let i = 0; i < 3; i++) {
-    await page.click(els[i].x, els[i].y);
-    await sleep(150);
-    await page.send('Input.insertText', { text: words[i] });
-  }
-  await page.key('Enter', 'Enter', 13, 2);
+  for (let i = 0; i < 3; i++) await addDraft(i);
+  await page.key('Enter', 'Enter', 13, 10); // Ctrl+Shift+Enter
   const batchPush = await until(() => A.pushed.find((n) => n.method === 'notifications/claude/channel' && n.params.meta?.count === '3'), 5000, 'batch push');
   await sleep(400);
   assert.equal(channelPushes(), pushesBefore + 1, 'one push for three comments');
@@ -183,6 +203,32 @@ async function main() {
   assert.equal((await ui('pins()')).filter((p) => batchIds.includes(p.id)).length, 3, 'the page shows three real pins now');
   const listed = await A.call('list_pending');
   assert.match(listed.text, /\[1 of 3 sent together\]/);
+  // markers: small, semi-transparent, outside the element they point at; H hides and shows them
+  await page.key('Escape', 'Escape', 27);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 760 });
+  await sleep(2500); // the "Sent" toast goes first
+  const saveBox = await page.evaluate('(() => { const r = document.querySelector("[data-testid=save]").getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })()');
+  const pinBox = await rect(`pin:${batchIds[1]}`);
+  const style = await ui(`markerStyle(${JSON.stringify(batchIds[1])})`);
+  assert.ok(style.opacity > 0.4 && style.opacity <= 0.6, `marker is semi-transparent (${style.opacity})`);
+  assert.ok(style.width <= 24, `marker is small (${style.width}px)`);
+  const overlaps = pinBox.x < saveBox.r - 1 && pinBox.x + pinBox.width > saveBox.l + 1 && pinBox.y < saveBox.b - 1 && pinBox.y + pinBox.height > saveBox.t + 1;
+  assert.equal(overlaps, false, 'the marker sits beside the Save button, not on it');
+  await shot(page, 'markers-shown.png');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pinBox.cx, y: pinBox.cy });
+  await sleep(400);
+  assert.equal((await ui(`markerStyle(${JSON.stringify(batchIds[1])})`)).opacity, 1, 'full opacity on hover');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 760 });
+  await page.key('h', 'KeyH', 72, 0, 'h');
+  await sleep(300);
+  assert.equal(await ui('hidden()'), true, 'H hides the markers');
+  assert.equal((await ui(`markerStyle(${JSON.stringify(batchIds[1])})`)).display, 'none');
+  assert.equal(await page.evaluate('localStorage.getItem("broizer:markers")'), 'hidden', 'remembered per origin');
+  await sleep(2400);
+  await shot(page, 'markers-hidden.png');
+  await clickOn('eye');
+  assert.equal(await ui('hidden()'), false, 'the eye button shows them again');
+  assert.notEqual((await ui(`markerStyle(${JSON.stringify(batchIds[1])})`)).display, 'none');
   // each comment is its own thread
   await A.call('claim', { id: batchIds[0] });
   await A.call('reply', { id: batchIds[0], message: 'Looking at the heading first.' });
@@ -190,7 +236,7 @@ async function main() {
   assert.equal((await A.call('get_item', { id: batchIds[1] })).json.pin.status, 'pending', 'resolving one leaves the others open');
   for (const id of batchIds.slice(1)) { await A.call('claim', { id }); await A.call('resolve', { id, note: 'done' }); }
   await until(async () => (await ui('pins()')).filter((p) => batchIds.includes(p.id)).every((p) => p.status === 'resolved'), 3000, 'batch resolved in page');
-  step('batch: three comments dropped in a row (mode stays on), edited and removed one, discard asks first; sent with Ctrl+Enter as ONE push; each is its own thread; control cluster top-right collapses to a pill and the state is remembered');
+  step('batch: three comments dropped in a row (mode stays on), edited and removed one, discard asks first; sent with Ctrl+Shift+Enter as ONE push; markers are small, semi-transparent and hideable; each is its own thread; control cluster top-right collapses to a pill and the state is remembered');
 
   // --- Playwright browser control by the agent
   const nav = await A.call('browser', { action: 'goto', url: `http://localhost:${portA}/` });

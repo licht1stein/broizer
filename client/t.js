@@ -3,7 +3,7 @@
  *  by the local daemon:  <script src="http://127.0.0.1:7717/t.js"></script>
  *  (or the bookmarklet on any site). It does nothing unless a page loads it.
  *  Press C (or the comment button), click or drag anywhere (as many times as you
- *  like: each drops a draft pin), write, then Send or Cmd/Ctrl+Enter.
+ *  like: each is a draft pin, Enter saves it), then Send (Cmd/Ctrl+Shift+Enter).
  *  data-* options on the script tag: data-capture ("pins,console,errors,network"),
  *  data-console-levels, data-ui="false", data-hotkey="false", data-enabled="false".
  */
@@ -395,6 +395,9 @@
     send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg>',
     undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    eyeoff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.4 0-10-7-10-7a18 18 0 0 1 4.1-4.9M9.9 5.2A9.7 9.7 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-2.2 3.2M1 1l22 22M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 12h12"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
     cursor: '<svg viewBox="0 0 24 24"><path d="M4 2.5l15 8.2-6.6 1.6-3 6.6z" fill="currentColor" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>'
   };
@@ -428,7 +431,10 @@
     '.db{display:none;align-items:center;gap:6px;padding:4px 4px 4px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:auto;font-weight:500;max-width:100%}',
     '.cl:not(.collapsed) .db.show{display:flex;animation:fade .2s ease}.db .t{color:var(--muted);margin-right:4px}.db .t b{color:var(--fg)}',
     '.db button{height:28px;padding:0 10px;border-radius:8px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px}.db button:hover{background:var(--bg2);color:var(--fg)}',
-    '.db button.ds{background:var(--accent);color:#fff}.db button.ds:hover{background:var(--accent2);color:#fff}.db button.ds .kbd{background:rgba(255,255,255,.22);color:#fff}.db button.dd.danger{background:#ef4444;color:#fff}',
+    '.db button.dd.danger{background:#ef4444;color:#fff}',
+    '.tb button.sendall{padding:0 10px;background:var(--accent);color:#fff;font-weight:600;white-space:nowrap}.tb button.sendall:hover{background:var(--accent2);color:#fff}.tb button.sendall .kbd{background:rgba(255,255,255,.22);color:#fff}',
+    '.tb button.sendall:disabled{background:var(--bg2);color:var(--muted);cursor:default;opacity:.7}.tb button.sendall:disabled .kbd{background:var(--line);color:var(--muted)}',
+    '.tb button.bh.off{color:var(--amber)}',
     '.kbd{font:11px ui-monospace,Menlo,monospace;padding:1px 5px;border-radius:5px;background:var(--bg2);color:var(--muted)}.on .kbd{background:rgba(255,255,255,.22);color:#fff}',
     '.presence{display:flex;align-items:center;padding:0 6px 0 4px}.presence .av{width:24px;height:24px;font-size:10px;margin-left:-6px;border:2px solid var(--bg)}.presence .av:first-child{margin-left:0}',
     '.dot{width:7px;height:7px;border-radius:50%;background:#a1a1aa;margin:0 6px}.dot.live{background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.18)}',
@@ -436,11 +442,11 @@
     '.av{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#fff;letter-spacing:.02em}',
     /* pins */
     '.layer{position:fixed;inset:0;pointer-events:none}',
-    '.pin{position:fixed;left:0;top:0;width:30px;height:30px;margin:-30px 0 0 0;border-radius:50% 50% 50% 4px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;box-shadow:0 4px 12px rgba(17,17,26,.28);border:2px solid #fff;pointer-events:auto;cursor:pointer;transform-origin:0 100%;animation:drop .38s cubic-bezier(.2,1.4,.4,1);transition:background .25s,opacity .25s,box-shadow .2s;will-change:transform}',
-    '.pin:hover{box-shadow:0 6px 18px rgba(17,17,26,.35)}',
-    '.pin.claimed{background:var(--amber)}.pin.claimed::after{content:"";position:absolute;inset:-6px;border-radius:inherit;border:2px solid var(--amber);opacity:.6;animation:ring 1.6s ease-out infinite}',
-    '.pin.resolved{background:var(--green);opacity:.55}.pin.active{box-shadow:0 0 0 4px rgba(124,92,255,.35),0 6px 18px rgba(17,17,26,.35)}',
-    '.pin.draft{background:var(--bg);color:var(--accent);border:2px dashed var(--accent);box-shadow:0 4px 12px rgba(17,17,26,.18)}',
+    '.pin{position:fixed;left:0;top:0;width:22px;height:22px;margin:-22px 0 0 -22px;border-radius:50% 50% 4px 50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:10px;box-shadow:0 2px 8px rgba(17,17,26,.25);border:1.5px solid #fff;pointer-events:auto;cursor:pointer;opacity:.55;transform-origin:100% 100%;animation:drop .38s cubic-bezier(.2,1.4,.4,1);transition:background .25s,opacity .15s,box-shadow .2s;will-change:transform}',
+    '.pin:hover,.pin.active{opacity:1}.pin:hover{box-shadow:0 4px 14px rgba(17,17,26,.35)}',
+    '.pin.claimed{background:var(--amber);opacity:.75}.pin.claimed::after{content:"";position:absolute;inset:-5px;border-radius:inherit;border:2px solid var(--amber);opacity:.6;animation:ring 1.6s ease-out infinite}',
+    '.pin.resolved{background:var(--green);opacity:.4}.pin.active{box-shadow:0 0 0 4px rgba(124,92,255,.3),0 4px 14px rgba(17,17,26,.35)}',
+    '.pin.draft{background:var(--bg);color:var(--accent);border:1.5px dashed var(--accent);opacity:.9;font-size:9px;letter-spacing:-.02em}',
     '.region{position:fixed;left:0;top:0;border:2px dashed var(--accent);background:rgba(124,92,255,.08);border-radius:6px;pointer-events:none}',
     '.hover-box{position:fixed;display:none;border:2px solid var(--accent);border-radius:5px;background:rgba(124,92,255,.08);box-shadow:0 0 0 4px rgba(124,92,255,.12);pointer-events:none;transition:all .08s}',
     '.drag{position:fixed;display:none;border:1.5px solid var(--accent);background:rgba(124,92,255,.10);border-radius:6px;pointer-events:none}',
@@ -460,6 +466,7 @@
     '.post{width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;opacity:.35;transition:opacity .15s,transform .15s}.post.ready{opacity:1}.post.ready:hover{transform:scale(1.06)}',
     '.post svg{width:16px;height:16px}',
     '.hint{padding:0 12px 8px;color:var(--muted);font-size:11px}',
+    '.bubble.min .msgs,.bubble.min .comp,.bubble.min .hint{display:none}.bubble.min .bh{border-bottom:0}',
     /* preview */
     '.preview{position:fixed;max-width:260px;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:none;animation:fade .15s ease}',
     '.preview b{display:block;font-size:12px;margin-bottom:2px}.preview .muted{color:var(--muted);font-size:12px}',
@@ -508,11 +515,13 @@
     '<button class="pill" title="Collapse / expand broizer"><span class="dot" title="broizer daemon"></span><span class="pl">broizer</span><span class="agd" title="An agent is driving"></span><span class="bdg open" title="Open comments"></span><span class="bdg dr" title="Unsent drafts"></span>' + ICON.chev + '</button>' +
     '<span class="minis"><button class="mini stop" title="Stop the agent"></button><button class="mini send"></button></span>' +
     '<span class="tools"><span class="sep"></span><button class="bc" title="Comment (C)">' + ICON.comment + '<span class="kbd">C</span></button>' +
-    '<button class="bl" title="All comments">' + ICON.list + '<span class="count">0</span></button><span class="sep"></span>' +
+    '<button class="bl" title="All comments">' + ICON.list + '<span class="count">0</span></button>' +
+    '<button class="bh" title="Hide / show comment markers (H)">' + ICON.eye + '</button><span class="sep"></span>' +
+    '<button class="sendall" disabled title="Send all comments together"></button><span class="sep"></span>' +
     '<span class="presence"></span>' +
     (SESSION ? '' : '<button class="bd" title="Let agents drive this tab">' + ICON.wheel + '</button>') + '</span></div>' +
     '<div class="strip"><span class="pulse"></span><span class="who"></span><span class="what"></span><span class="spin"></span><button class="sbtn"></button></div>' +
-    '<div class="db"><span class="t"></span><button class="dk">Keep</button><button class="dd">Discard</button><button class="ds"></button></div></div>' +
+    '<div class="db"><span class="t"></span><button class="dk">Keep</button><button class="dd">Discard</button></div></div>' +
     '</div>';
 
   var $ = function (s) { return shadow.querySelector(s); };
@@ -521,7 +530,7 @@
     dot: $('.dot'), presence: $('.presence'), bd: $('.bd'), panel: $('.panel'), list: $('.list'), strip: $('.strip'), who: $('.who'), what: $('.what'), sbtn: $('.sbtn'),
     acur: $('.acur'), atag: $('.acur .tag'), aring: $('.aring'),
     cl: $('.cl'), pill: $('.pill'), bopen: $('.bdg.open'), bdr: $('.bdg.dr'), mstop: $('.mini.stop'), msend: $('.mini.send'),
-    db: $('.db'), dbt: $('.db .t'), dk: $('.db .dk'), dd: $('.db .dd'), ds: $('.db .ds')
+    db: $('.db'), dbt: $('.db .t'), dk: $('.db .dk'), dd: $('.db .dd'), bh: $('.bh'), send: $('.sendall')
   };
   var ui = { commenting: false, openId: null, drafts: [], confirm: false, filter: 'open', panel: false, markers: {}, els: {}, seen: {} };
 
@@ -629,7 +638,7 @@
 
   // ----------------------------------------------------------- drafts
   // Comment mode stays on while you add comments: each click or drag drops a
-  // numbered draft pin; nothing is sent until Send (or Cmd/Ctrl+Enter).
+  // numbered draft pin (D1, D2, ...); nothing is sent until Send (Cmd/Ctrl+Shift+Enter).
   var isDraft = function (id) { return typeof id === 'string' && id.indexOf('__d') === 0; };
   var draftOf = function (id) { return ui.drafts.filter(function (d) { return d.id === id; })[0] || null; };
   var getPin = function (id) { return isDraft(id) ? draftOf(id) : pins[id]; };
@@ -694,8 +703,9 @@
       setCommenting(false);
       renderMarkers();
       updateCluster();
-      if (made.length === 1) openBubble(made[0].id);
-      else toast('Sent ' + made.length + ' comments' + (agentsOnline.length ? ' to ' + agentsOnline[0] : ''));
+      try { localStorage.setItem('broizer:tip', '1'); } catch (e) {}
+      updateCluster();
+      toast('Sent ' + made.length + ' comment' + (made.length === 1 ? '' : 's') + (agentsOnline.length ? ' to ' + agentsOnline[0] : ''));
     }, function () {
       ui.sending = false;
       var ids = {};
@@ -725,7 +735,7 @@
     if (!t || !t.isConnected) { t = null; try { t = a.selector ? document.querySelector(a.selector) : null; } catch (e) {} ui.els[p.id] = t; }
     if (t) {
       var b = t.getBoundingClientRect();
-      if (b.width || b.height) return { x: b.left + (a.fx || 0) * b.width, y: b.top + (a.fy || 0) * b.height, w: p.region ? p.region.fw * b.width : 0, h: p.region ? p.region.fh * b.height : 0 };
+      if (b.width || b.height) return { x: b.left + (a.fx || 0) * b.width, y: b.top + (a.fy || 0) * b.height, w: p.region ? p.region.fw * b.width : 0, h: p.region ? p.region.fh * b.height : 0, rect: b.width * b.height < 0.4 * innerWidth * innerHeight ? b : null };
     }
     return { x: (a.x || 0) - scrollX, y: (a.y || 0) - scrollY, w: p.region ? p.region.w : 0, h: p.region ? p.region.h : 0 };
   }
@@ -747,7 +757,7 @@
       m.pin.className = 'pin ' + (cur.status || '') + (ui.openId === p.id ? ' active' : '');
       if (cur.status === 'resolved') m.pin.innerHTML = ICON.check;
       else if (cur.status === 'claimed' && cur.claimed_by) m.pin.textContent = avatar(cur.claimed_by).textContent;
-      else m.pin.textContent = cur.number || '';
+      else m.pin.textContent = cur.status === 'draft' ? 'D' + cur.number : cur.number || '';
     });
     for (var id in ui.markers) if (!want[id]) { ui.markers[id].pin.remove(); if (ui.markers[id].region) ui.markers[id].region.remove(); delete ui.markers[id]; }
     position();
@@ -757,8 +767,17 @@
       var p = getPin(id);
       if (!p) continue;
       var at = locate(p), m = ui.markers[id];
-      m.pin.style.left = Math.round(at.x) + 'px'; m.pin.style.top = Math.round(at.y) + 'px';
-      m.at = at;
+      // sit just outside the element's top-left corner instead of on top of it (big targets keep the click point)
+      var box = { l: at.x, t: at.y, r: at.x, b: at.y };
+      var px = at.x, py = at.y;
+      if (at.rect && !p.region) { px = at.rect.left; py = at.rect.top; box = { l: at.rect.left, t: at.rect.top, r: at.rect.right, b: at.rect.bottom }; }
+      else if (p.region) box = { l: at.x, t: at.y, r: at.x + at.w, b: at.y + at.h };
+      px = Math.max(24, px); if (py < 24 && box.b > 0) py = 24;
+      m.pin.style.left = Math.round(px) + 'px'; m.pin.style.top = Math.round(py) + 'px';
+      var hide = ui.hidden && !isDraft(id) && ui.openId !== id;
+      m.pin.style.display = hide ? 'none' : '';
+      if (m.region) m.region.style.display = hide ? 'none' : '';
+      m.at = { x: px, y: py, w: at.w, h: at.h, box: box };
       if (m.region) { m.region.style.left = Math.round(at.x) + 'px'; m.region.style.top = Math.round(at.y) + 'px'; m.region.style.width = at.w + 'px'; m.region.style.height = at.h + 'px'; }
     }
     if (ui.openId && ui.bubble && ui.markers[ui.openId]) placeBubble();
@@ -800,8 +819,13 @@
     var m = ui.markers[ui.openId];
     if (!m || !m.at) return;
     var w = ui.bubble.offsetWidth || 320, h = ui.bubble.offsetHeight || 160;
-    var x = m.at.x + 40, y = m.at.y - 30;
-    if (x + w > innerWidth - 8) x = Math.max(8, m.at.x - w - 12);
+    // beside the element (right, else left, else below), so it does not sit on what you are commenting on
+    var bx = m.at.box || { l: m.at.x, t: m.at.y, r: m.at.x, b: m.at.y };
+    var x = bx.r + 14, y = bx.t - 8;
+    if (x + w > innerWidth - 8) {
+      x = bx.l - w - 14;
+      if (x < 8) { x = Math.max(8, Math.min(innerWidth - w - 8, bx.l)); y = bx.b + 12; if (y + h > innerHeight - 8) y = bx.t - h - 12; }
+    }
     y = Math.max(8, Math.min(innerHeight - h - 8, y));
     ui.bubble.style.left = x + 'px';
     ui.bubble.style.top = y + 'px';
@@ -854,6 +878,12 @@
       rb.addEventListener('click', function () { api('POST', '/pins/' + p.id + '/' + (p.status === 'resolved' ? 'reopen' : 'resolve'), {}).then(function (r) { upsert(r.pin, 'human'); }, function (e) { toast(e.message); }); });
       hd.appendChild(rb);
     }
+    var mb = el('button', 'ib');
+    mb.innerHTML = ICON.minus;
+    mb.title = 'Collapse / expand this thread';
+    mb.addEventListener('click', function () { ui.bubbleMin = !ui.bubbleMin; b.classList.toggle('min', ui.bubbleMin); placeBubble(); });
+    hd.appendChild(mb);
+    b.classList.toggle('min', !!ui.bubbleMin);
     var cb = el('button', 'ib');
     cb.innerHTML = ICON.close;
     cb.title = draft ? 'Close, keep the draft (Esc)' : 'Close (Esc)';
@@ -867,23 +897,25 @@
     var comp = el('div', 'comp');
     var ta = el('textarea');
     ta.rows = 1;
-    ta.placeholder = draft ? 'Add a comment for your agent' : 'Reply';
+    ta.placeholder = draft ? 'Comment for your agent (Enter to save)' : 'Reply (Enter to post)';
     if (draft) ta.value = p.text;
     var post = el('button', 'post');
     post.innerHTML = ICON.send;
-    post.title = draft ? 'Send (⌘/Ctrl+Enter)' : 'Post (⌘/Ctrl+Enter)';
+    post.title = draft ? 'Save comment (Enter)' : 'Post reply (Enter)';
     comp.appendChild(ta);
     comp.appendChild(post);
     b.appendChild(comp);
-    if (draft) b.appendChild(el('div', 'hint', '⌘/Ctrl+Enter to send · click elsewhere to add another · Esc to close'));
+    if (draft) b.appendChild(el('div', 'hint', 'Enter saves it \u00b7 Shift+Enter new line \u00b7 click elsewhere to add another \u00b7 \u2318/Ctrl+Shift+Enter sends all'));
     var grow = function () {
       ta.style.height = 'auto';
       ta.style.height = Math.min(140, ta.scrollHeight) + 'px';
-      if (draft) { p.text = ta.value; post.classList.toggle('ready', ready().length > 0); updateCluster(); } else post.classList.toggle('ready', !!ta.value.trim());
+      if (draft) p.text = ta.value;
+      post.classList.toggle('ready', !!ta.value.trim());
+      if (draft) updateCluster();
     };
     var submit = function () {
       var text = ta.value.trim();
-      if (draft) return sendDrafts();
+      if (draft) { if (!text) return; p.text = ta.value; closeBubble(); return; } // saved as a draft; comment mode stays on for the next click
       if (!text) return;
       ta.value = '';
       grow();
@@ -892,7 +924,9 @@
     ta.addEventListener('input', grow);
     ta.addEventListener('keydown', function (e) {
       e.stopPropagation();
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
+      if (e.isComposing) return;
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.shiftKey) { e.preventDefault(); if (draft) p.text = ta.value; sendDrafts(); return; }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
       if (e.key === 'Escape') { e.preventDefault(); closeBubble(); }
     });
     ['keyup', 'keypress'].forEach(function (t) { ta.addEventListener(t, function (e) { e.stopPropagation(); }); });
@@ -992,6 +1026,19 @@
   // into a "broizer" pill (remembered per origin); the pill keeps a Stop button
   // while an agent drives and a Send N button while drafts wait.
   var COLLAPSE_KEY = 'broizer:collapsed';
+  var tipDone = function () { try { return localStorage.getItem('broizer:tip') === '1'; } catch (e) { return true; } };
+  ui.hidden = false;
+  try { ui.hidden = localStorage.getItem('broizer:markers') === 'hidden'; } catch (e) {}
+  // H / the eye button hides the sent comments' markers (unsent drafts stay visible); remembered per origin
+  function setHidden(on) {
+    ui.hidden = !!on;
+    try { localStorage.setItem('broizer:markers', ui.hidden ? 'hidden' : 'shown'); } catch (e) {}
+    if (ui.hidden && ui.openId && !isDraft(ui.openId)) closeBubble();
+    hidePreview();
+    renderMarkers();
+    updateCluster();
+    toast(ui.hidden ? 'Comment markers hidden \u00b7 press H to show' : 'Comment markers shown');
+  }
   var collapsed = false;
   try { collapsed = localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) {}
   function setCollapsed(on, remember) {
@@ -1010,27 +1057,34 @@
     E.bopen.classList.toggle('show', open > 0);
     E.bdr.textContent = String(n);
     E.bdr.classList.toggle('show', n > 0);
-    E.msend.textContent = 'Send ' + n;
+    var mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    E.msend.textContent = 'Send (' + n + ')';
+    E.send.disabled = n === 0;
+    E.send.innerHTML = 'Send (' + n + ') <span class="kbd">' + (mac ? '\u2318\u21e7\u21b5' : 'Ctrl+Shift+\u21b5') + '</span>';
+    E.send.title = n ? 'Send all ' + n + ' comment' + (n === 1 ? '' : 's') + ' to your agent together' : 'Nothing to send yet: press C and click anything';
     var word = n === 1 ? '1 unsent comment' : n + ' unsent comments';
-    var show = n > 0 || ui.commenting;
-    E.db.classList.toggle('show', show);
+    var tip = !tipDone();
+    E.db.classList.toggle('show', n > 0 || ui.commenting || ui.confirm || tip);
     E.dk.style.display = ui.confirm ? '' : 'none';
     E.dd.style.display = n > 0 ? '' : 'none';
     E.dd.classList.toggle('danger', ui.confirm);
     E.dd.textContent = ui.confirm ? 'Discard ' + n : 'Discard';
-    E.ds.style.display = n > 0 && !ui.confirm ? '' : 'none';
-    E.ds.innerHTML = 'Send ' + n + ' <span class="kbd">' + (/Mac|iPhone|iPad/.test(navigator.platform) ? '\u2318' : 'Ctrl') + '\u21b5</span>';
     E.dbt.innerHTML = '';
     if (ui.confirm) E.dbt.appendChild(document.createTextNode('Discard ' + word + '?'));
-    else if (n > 0) { var bt = el('b', '', word); E.dbt.appendChild(bt); }
-    else E.dbt.textContent = 'Click an element or drag a region \u00b7 Esc to finish';
+    else if (n > 0) { E.dbt.appendChild(el('b', '', word)); E.dbt.appendChild(document.createTextNode(' \u00b7 click anywhere to add more, then Send')); }
+    else if (ui.commenting) E.dbt.textContent = 'Click anything or drag a region \u00b7 Enter saves it \u00b7 add as many as you like';
+    else E.dbt.textContent = 'Press C, click anything, Enter. Add several, then Send them together.';
+    E.bh.innerHTML = ui.hidden ? ICON.eyeoff : ICON.eye;
+    E.bh.classList.toggle('off', !!ui.hidden);
+    E.bh.title = ui.hidden ? 'Show comment markers (H)' : 'Hide comment markers (H)';
     var h = E.cl.offsetHeight;
     if (h) E.ui.style.setProperty('--ch', h + 'px');
   }
   E.pill.addEventListener('click', function () { setCollapsed(!collapsed); });
   E.dk.addEventListener('click', function () { ui.confirm = false; updateCluster(); });
   E.dd.addEventListener('click', function () { if (ui.confirm) discardDrafts(); else { ui.confirm = true; updateCluster(); } });
-  E.ds.addEventListener('click', sendDrafts);
+  E.send.addEventListener('click', sendDrafts);
+  E.bh.addEventListener('click', function () { setHidden(!ui.hidden); });
   E.msend.addEventListener('click', sendDrafts);
   E.bc.addEventListener('click', function () { closeBubble(); setCommenting(!ui.commenting); });
   E.bl.addEventListener('click', function () { togglePanel(); });
@@ -1060,9 +1114,10 @@
     }
     // focus inside our own shadow root (a clicked toolbar button) is not "typing"; a textarea is
     var typingHere = typing(e.target) || (ours(e.target) && typing(shadow.activeElement));
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready().length && !typingHere) { e.preventDefault(); sendDrafts(); return; }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.shiftKey && ready().length) { e.preventDefault(); sendDrafts(); return; }
     if (ds.hotkey === 'false' || e.metaKey || e.ctrlKey || e.altKey || typingHere) return;
     if (e.key === 'c' || e.key === 'C') { e.preventDefault(); closeBubble(); setCommenting(!ui.commenting); }
+    if (e.key === 'h' || e.key === 'H') { e.preventDefault(); setHidden(!ui.hidden); }
   }, true);
 
   // --------------------------------------------- driving: strip + cursor
@@ -1228,9 +1283,14 @@
     panel: togglePanel,
     open: function (id) { jump(pins[id]); },
     mode: function () { return ui.commenting; },
+    hidden: function () { return !!ui.hidden; },
+    sendLabel: function () { return E.send.textContent + (E.send.disabled ? ' [disabled]' : ''); },
+    markerStyle: function (id) { var m = ui.markers[id]; if (!m) return null; var cs = getComputedStyle(m.pin); return { opacity: +cs.opacity, width: parseFloat(cs.width), display: cs.display, text: m.pin.textContent }; },
     isCollapsed: function () { return collapsed; },
     rect: function (name) {
-      var n = { send: E.ds, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib') }[name];
+      var n = { send: E.send, eye: E.bh, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib') }[name];
+      var pm = /^pin:(.+)$/.exec(name);
+      if (pm) n = ui.markers[pm[1]] && ui.markers[pm[1]].pin;
       var m = /^draft(\d+)$/.exec(name);
       if (m) { var dd = ui.drafts[m[1] - 1]; n = dd && ui.markers[dd.id] && ui.markers[dd.id].pin; }
       if (!n) return null;

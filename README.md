@@ -24,9 +24,13 @@ the page it drives.
 | --- | --- |
 | ![Playwright page with the "claude-code@shop is driving" strip, the agent cursor on a button, and comment #2](docs/img/agent-driving.png) | ![Human tab with "Agents may drive this tab" strip and the agent cursor clicking a button](docs/img/live-control.png) |
 
-| Several comments, one send | Control cluster, expanded | Collapsed to the `broizer` pill | Agent driving, collapsed (Stop stays on the pill) |
+| Several comments, one Send | Control cluster, expanded | Collapsed to the `broizer` pill | Agent driving, collapsed (Stop stays on the pill) |
 | --- | --- | --- | --- |
-| ![Three numbered draft pins, the third one's composer open, and "3 unsent comments · Discard · Send 3" under the toolbar at the top right](docs/img/batch-drafts.png) | ![Top-right control cluster: broizer pill, comment, list with count, agent avatar, "let agents drive"](docs/img/cluster-expanded.png) | ![The cluster collapsed into a small broizer pill with an open-comments badge](docs/img/cluster-collapsed.png) | ![Collapsed pill with the pulsing "agent is driving" dot, a badge and a red Stop button](docs/img/driving-collapsed.png) |
+| ![Three draft pins D1–D3, the third one's composer open (Enter saves it), a "Send (3)" button with its shortcut in the top-right cluster and "3 unsent comments · click anywhere to add more" under it](docs/img/batch-drafts.png) | ![Top-right control cluster: broizer pill, comment, list with count, agent avatar, "let agents drive"](docs/img/cluster-expanded.png) | ![The cluster collapsed into a small broizer pill with an open-comments badge](docs/img/cluster-collapsed.png) | ![Collapsed pill with the pulsing "agent is driving" dot, a badge and a red Stop button](docs/img/driving-collapsed.png) |
+
+| Markers shown (small, 55 % opaque, beside their element) | Markers hidden (H or the eye button) |
+| --- | --- |
+| ![Three open comments as small translucent markers next to the card title, the Save button and the name field](docs/img/markers-shown.png) | ![The same page with the markers hidden, the eye button in the cluster struck through](docs/img/markers-hidden.png) |
 
 *(All screenshots come from the end-to-end test running headless Chrome.)*
 
@@ -96,9 +100,9 @@ as data and the shell executes it. MCP tools, browser actions and HTTP routes
 are tables; the core is tested without sockets, files or a clock
 (`test/core.*.test.js`, including a property test that replay == state).
 
-1. You press **C**, click (or drag a region), type, **⌘/Ctrl+Enter**. Want
-   to leave several comments? Keep clicking: each one is a numbered draft, and
-   **Send N** (or ⌘/Ctrl+Enter) sends them all together.
+1. You press **C**, click (or drag a region), type, **Enter** to save it. Keep
+   clicking to add more: every comment is a draft (D1, D2, …). **Send (N)** in
+   the top-right cluster, or **⌘/Ctrl+Shift+Enter**, sends them all together.
 2. The daemon routes the comment by page origin to a project, stores it, and
    pushes it to the agents registered for that project (or to every agent if
    it went to the inbox).
@@ -162,6 +166,12 @@ Claude Code acts on new comments without you asking, through three paths
 | **asyncRewake hooks** (`SessionStart`, `Stop` → `broizer hook wake`) | The hook runs in the background and blocks on the daemon. When a comment arrives it exits with code 2; Claude Code wakes the session and shows the comment as a system reminder, even if Claude was idle. | Works by default in interactive sessions; skipped in headless ones (`claude -p`, Agent SDK), which would otherwise wait for it. `BROIZER_WAKE=1/0` forces it |
 | **UserPromptSubmit hook** (`broizer hook prompt`) | Each time you send a message, open comments for this project are added as context. | Works by default |
 | **Channels** (`notifications/claude/channel`) | The MCP server declares the `claude/channel` capability and pushes each comment and reply straight into the running session. | Research preview: start Claude with `claude --dangerously-load-development-channels server:broizer`; Team/Enterprise orgs must allow channels |
+
+A human reply or reopen on a thread (say, the answer to a question the agent
+asked) wakes an idle session the same way: the hook exits 2 with *"reply on #3 …:
+the human wrote "any"; your last question there was "…""*. Channels and MCP
+notifications carry it too, the prompt hook lists threads still waiting for you,
+and `list_pending status=awaiting` shows them.
 
 Comments sent together (several drafts, one **Send**) arrive as **one** push
 ("3 new comments sent together", with each id and `[2 of 3 sent together]`),
@@ -295,25 +305,32 @@ Chrome flags, e.g. `--force-device-scale-factor=2 --window-position=0,0`).
 
 ## The page UI
 
-- **Control cluster, top right.** Comment button, comments list, the agents
-  listening, "let agents drive", and (while an agent drives) the *"is driving"*
-  strip with **Stop**. Click the `broizer` pill to collapse it; it keeps a status
-  dot, a badge for open comments, a pulsing dot while an agent drives (with a
-  **Stop** button right on the pill) and a **Send N** button while drafts wait.
-  Collapsed or expanded is remembered per origin (`localStorage`).
-- **C** or the comment button toggles comment mode. Click to pin an element,
-  drag to comment on a region. Pins are anchored to the element
+- **Control cluster, top right.** Comment button, comments list, the eye (hide
+  markers), **Send (N)**, the agents listening, "let agents drive", and (while an
+  agent drives) the *"is driving"* strip with **Stop**. Click the `broizer` pill to
+  collapse it; it keeps a status dot, a badge for open comments, a pulsing dot
+  while an agent drives (with a **Stop** button right on the pill) and a **Send (N)**
+  button while drafts wait. Collapsed or expanded is remembered per origin
+  (`localStorage`).
+- **Comments are batched, always.** **C** (or the comment button) turns comment
+  mode on; click an element or drag a region, type, and press **Enter** (or
+  ⌘/Ctrl+Enter): the comment is saved as a draft (a dashed **D1**, **D2**, … pin)
+  and comment mode stays on for the next click. **Shift+Enter** is a new line.
+  Click a draft pin to edit it, the bin to remove it. **Send (N)** in the cluster,
+  or **⌘/Ctrl+Shift+Enter** anywhere, sends all drafts in one request: the agent
+  gets one push listing them, and each is its own thread to claim, reply to and
+  resolve. **Esc** closes the composer (the draft stays), a second **Esc** leaves
+  comment mode; drafts persist until you send or **Discard** them (which asks
+  first, as does closing the tab).
+- **Markers stay out of the way.** Pins are small (22 px), 55 % opaque (fully opaque on
+  hover or while open) and sit just outside the top-left corner of their element, so
+  they don't cover it; the thread bubble opens beside the element, and its **–**
+  button collapses it to a header. Resolved comments are hidden. **H** or the eye
+  button hides every sent marker (unsent drafts stay visible); remembered per origin.
+- **C** toggles comment mode. Pins are anchored to the element
   (selector + offset), follow scroll/resize and survive re-renders.
-- **Several comments at once.** Comment mode stays on after each comment: every
-  click or drag drops a numbered, dashed *draft* pin. Click a draft to edit it,
-  use the bin to remove it. **Send N** (or **⌘/Ctrl+Enter**) sends all drafts in
-  one request. The agent gets one push listing them; each is still its own
-  thread to claim, reply to and resolve. **Esc** closes the open bubble, then
-  leaves comment mode; unsent drafts stay (and keep their Send button) until you
-  send them or press **Discard**, which asks first. One comment still takes the
-  same keys as before: **C**, click, type, **⌘/Ctrl+Enter**.
 - Bubbles have threaded replies with agent avatars, claim/resolve state, a
-  resolve check, and **⌘/Ctrl+Enter** to post. Hover a pin for a preview.
+  resolve check, and **Enter** (or ⌘/Ctrl+Enter) to post a reply. Hover a pin for a preview.
 - The list button opens a side panel (Open / Resolved / All); click a thread to
   jump to it. Agent presence shows next to the connection dot.
 - Toasts appear bottom-centre; the comments panel opens below the cluster.
