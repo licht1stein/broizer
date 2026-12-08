@@ -292,6 +292,14 @@
         try { if (document.querySelectorAll(sel).length === 1) return sel; } catch (e) {}
       }
     }
+    // a class that is unique on the page beats a positional chain (p.lede, not main > p:nth-of-type(3));
+    // generated names (CSS-module hashes, emotion/styled ids) are skipped: they change on every build
+    var cls = (node.getAttribute('class') || '').split(/\s+/);
+    for (var c = 0; c < cls.length; c++) {
+      if (!/^[A-Za-z][\w-]{1,30}$/.test(cls[c]) || /_[A-Za-z0-9]{5,}$|^(?:css|sc|jsx|svelte|astro|emotion)-/i.test(cls[c])) continue;
+      var csel = node.tagName.toLowerCase() + '.' + cssEsc(cls[c]);
+      try { if (document.querySelectorAll(csel).length === 1) return csel; } catch (e) {}
+    }
     var parts = [], cur = node;
     while (cur && cur.nodeType === 1 && cur !== document.documentElement && cur !== document.body) {
       if (cur.id) { parts.unshift('#' + cssEsc(cur.id)); break; }
@@ -1287,6 +1295,7 @@
     sendLabel: function () { return E.send.textContent + (E.send.disabled ? ' [disabled]' : ''); },
     markerStyle: function (id) { var m = ui.markers[id]; if (!m) return null; var cs = getComputedStyle(m.pin); return { opacity: +cs.opacity, width: parseFloat(cs.width), display: cs.display, text: m.pin.textContent }; },
     isCollapsed: function () { return collapsed; },
+    selector: function (n) { var e = typeof n === 'string' ? document.querySelector(n) : n; return e ? selectorFor(e) : null; },
     rect: function (name) {
       var n = { send: E.send, eye: E.bh, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib') }[name];
       var pm = /^pin:(.+)$/.exec(name);

@@ -51,6 +51,9 @@ async function main() {
   await page.send('Page.navigate', { url: `http://localhost:${portA}/` });
   await until(() => page.evaluate('!!(window.__broizer && window.__broizer.ui) && document.readyState === "complete"'), 8000, 'client');
   await sleep(400);
+  assert.equal(await page.evaluate('window.__broizer.ui.selector("button.save")'), 'button[data-testid="save"]', 'test ids still win');
+  assert.equal(await page.evaluate('window.__broizer.ui.selector("p.row")'), 'p.row', 'a class that is unique on the page beats a positional chain');
+  assert.match(await page.evaluate('window.__broizer.ui.selector("div.card")'), /:nth-of-type|^#/, 'a class shared with other elements does not identify one');
   const box = await page.evaluate('(() => { const r = document.querySelector("[data-testid=save]").getBoundingClientRect(); return { x: r.left + r.width * 0.7, y: r.top + r.height / 2 }; })()');
   await page.key('c', 'KeyC', 67, 0, 'c');
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
