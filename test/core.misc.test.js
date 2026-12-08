@@ -23,6 +23,17 @@ test('normalizeOrigin / pageKey', () => {
   assert.equal(pageKey('http://127.0.0.1:3000/a/b?q=1#h'), 'http://localhost:3000/a/b');
 });
 
+test('routeOrigin: an origin listed by several projects goes to the one serving it, else the latest seen', () => {
+  let ps = [];
+  ps = registerProject(ps, { root: '/w/app', origins: ['http://localhost:5173'] }, '2026-12-01T00:00:00Z');
+  ps = registerProject(ps, { root: '/w/app-feature', origins: ['http://localhost:5173'] }, '2026-12-02T00:00:00Z');
+  ps = registerProject(ps, { root: '/w/app', origins: ['http://localhost:5173'] }, '2026-12-01T00:00:00Z'); // re-register moves it last, but it is older
+  assert.equal(routeOrigin(ps, 'http://localhost:5173', '/w/app/web'), '/w/app', 'the worktree whose dev server holds the port');
+  assert.equal(routeOrigin(ps, 'http://localhost:5173', '/w/app-feature'), '/w/app-feature');
+  assert.equal(routeOrigin(ps, 'http://localhost:5173', null), '/w/app-feature', 'unknown server: the most recently seen project');
+  assert.equal(routeOrigin(ps, 'http://localhost:5173', '/elsewhere'), '/w/app-feature');
+});
+
 test('routeOrigin: listed origins, then cwd -> deepest project, strict projects opt out', () => {
   let ps = [];
   ps = registerProject(ps, { root: '/w/shop' }, 't');

@@ -39,12 +39,13 @@ const inside = (dir, root) => dir === root || dir.startsWith(root.endsWith(path.
 export function routeOrigin(projects, origin, cwd = null) {
   const norm = normalizeOrigin(origin);
   if (!norm) return null;
-  const listed = projects.find((p) => (p.origins || []).includes(norm));
-  if (listed) return listed.root;
+  const deepest = (ps) => ps.filter((p) => cwd && inside(cwd, p.root)).sort((a, b) => b.root.length - a.root.length)[0];
+  // Several projects can list the same origin (git worktrees, a moved or
+  // renamed checkout): the one serving the port wins, else the latest seen.
+  const listed = projects.filter((p) => (p.origins || []).includes(norm));
+  if (listed.length) return (deepest(listed) || listed.reduce((a, b) => (String(b.seen_at || '') >= String(a.seen_at || '') ? b : a))).root;
   if (!isLoopbackOrigin(origin) || !cwd) return null;
-  const best = projects
-    .filter((p) => inside(cwd, p.root))
-    .sort((a, b) => b.root.length - a.root.length)[0];
+  const best = deepest(projects);
   return best && !best.strictOrigins ? best.root : null;
 }
 
