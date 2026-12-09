@@ -4,7 +4,8 @@
 // core/tools.js, and turns daemon pushes into MCP notifications (also
 // declared there) so new comments reach the agent without polling.
 import { agentLabel } from './core/agents.js';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -28,6 +29,26 @@ const advertisedSocket = () => {
   try { return JSON.parse(fs.readFileSync(path.join(P.stateDir(), 'daemon.json'), 'utf8')).socket || null; } catch { return null; }
 };
 
+// Start the daemon so that it outlives this process. Under a systemd user
+// manager it gets its own transient unit: a caller that runs inside a unit with
+// KillMode=control-group (some VM bridges run every forwarded command in one; so does a
+// login session with KillUserProcesses) would otherwise take the daemon and its
+// browser down when it exits. Anywhere else, or if that fails: a detached child.
+function startDaemon(sock) {
+  const argv = [process.execPath, CLI, 'daemon', '--quiet'];
+  const uid = process.getuid?.();
+  const run = process.env.XDG_RUNTIME_DIR || (uid != null ? `/run/user/${uid}` : null);
+  if (process.platform === 'linux' && process.env.BROIZER_NO_SYSTEMD !== '1' && run && fs.existsSync(path.join(run, 'systemd', 'private'))) {
+    const unit = 'broizer-daemon-' + crypto.createHash('sha256').update(sock).digest('hex').slice(0, 10);
+    const keep = Object.keys(process.env).filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)).map((k) => `--setenv=${k}`);
+    const r = spawnSync('systemd-run', ['--user', '--quiet', '--collect', '--no-block', `--unit=${unit}`, '--description=broizer daemon (started on demand)', ...keep, '--', ...argv],
+      { stdio: 'ignore', timeout: 5000, env: { ...process.env, XDG_RUNTIME_DIR: run } });
+    if (r.status === 0) return;
+  }
+  const child = spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', env: process.env });
+  child.unref();
+}
+
 export async function connectDaemon({ autostart = true, timeoutMs = 6000 } = {}) {
   const sock = P.socketPath();
   for (const s of [...new Set([sock, advertisedSocket()].filter(Boolean))]) {
@@ -38,8 +59,7 @@ export async function connectDaemon({ autostart = true, timeoutMs = 6000 } = {})
     }
   }
   if (!autostart) throw Object.assign(new Error('broizer daemon is not running'), { code: 'ENOENT' });
-  const child = spawn(process.execPath, [CLI, 'daemon', '--quiet'], { detached: true, stdio: 'ignore', env: process.env });
-  child.unref();
+  startDaemon(sock);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     await sleep(100);
@@ -99,7 +119,7 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
     if (connecting) return connecting;
     connecting = (async () => {
       const d = await connectDaemon();
-      const hello = await d.call('hello', { root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, agent: agentName(), client: lowLevel.getClientVersion() || null });
+      const hello = await d.call('hello', { root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, browser: cfg.browser, agent: agentName(), client: lowLevel.getClientVersion() || null });
       d.on('push', (e, data) => onPush(e, data).catch(() => {}));
       // Daemon restarted or crashed: reconnect (restarting it if needed) while the client is here.
       d.on('close', () => { daemon = null; if (!stopping) setTimeout(() => { if (!stopping) ensure().catch(() => {}); }, 1000); });

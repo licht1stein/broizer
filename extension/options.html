@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>broizer options</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="options">
+<section>
+  <h2>Daemon</h2>
+  <p>The extension talks to the broizer daemon on <code>127.0.0.1</code>. Change the port if you run it with <code>BROIZER_PORT</code>.</p>
+  <p><input type="number" id="port" min="1" max="65535"> <button id="save">Save and connect</button></p>
+  <p id="status" class="muted"></p>
+</section>
+<section>
+  <h2>Always on</h2>
+  <p class="muted">Sites where broizer shows by itself (switch it in the toolbar popup on the site). Localhost pages that belong to your projects get it without being listed.</p>
+  <ul id="sites"></ul>
+</section>
+<section>
+  <h2>Pairing</h2>
+  <p class="muted">No key to copy: the daemon gives this extension (and only it, by its id <code id="id"></code>) its own token when it first connects. Pages never see it.</p>
+</section>
+<script src="options.js" type="module"></script>
+</body>
+</html>

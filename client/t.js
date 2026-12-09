@@ -118,11 +118,18 @@
   if (!document.documentElement) { document.addEventListener('DOMContentLoaded', broizer, { once: true }); return; }
   if (!/^https?:$/.test(location.protocol)) return; // about:blank, file:, extensions
   if (window.top !== window && !(window.__BROIZER_CONFIG)) return; // top document only (Playwright pages are configured explicitly)
+  // One overlay per page. The browser extension runs this file in its own JS
+  // world (a window flag is not shared), so the shadow host in the DOM is the mark.
+  if (document.querySelector('[data-broizer-ui]')) return;
 
   // ---------------------------------------------------------------- config
   var G = window.__BROIZER_CONFIG || {};
   try { delete window.__BROIZER_CONFIG; } catch (e) { window.__BROIZER_CONFIG = undefined; }
-  var script = document.currentScript || document.querySelector('script[data-broizer]');
+  // The browser extension hands in a transport: its service worker talks to the
+  // daemon (no key in the page, no page CSP or local-network prompt in the
+  // way) and, while agents may drive, gives real input. Its config is all there is.
+  var T = G.transport || null;
+  var script = T ? null : document.currentScript || document.querySelector('script[data-broizer]');
   var ds = (script && script.dataset) || {};
   if (ds.enabled === 'false') return;
   var src = script && script.src ? script.src : '';
@@ -161,6 +168,7 @@
   var isOwnUrl = function (u) { try { return new URL(u, location.href).origin === new URL(base).origin; } catch (e) { return false; } };
 
   function api(method, path, body) {
+    if (T) return T.api(method, path, body);
     if (!origFetch) return Promise.reject(new Error('no fetch'));
     busy = true;
     var p = origFetch(base + path, body === undefined ? { credentials: 'omit', headers: keyHeaders() } : { method: method, credentials: 'omit', keepalive: JSON.stringify(body).length < 60000, headers: keyHeaders({ 'content-type': 'text/plain;charset=UTF-8' }), body: JSON.stringify(body) });
@@ -188,6 +196,7 @@
   }
   function flush(beacon) {
     if (timer) { clearTimeout(timer); timer = null; }
+    if (T) beacon = false; // the extension's worker outlives the page
     if (!queue.length) return Promise.resolve({});
     var batch = queue.splice(0, 100);
     var body = { events: batch, dropped: dropped };
@@ -219,6 +228,8 @@
     history[m] = function () { var r = orig.apply(this, arguments); try { nav(m); onRoute(); } catch (e) {} return r; };
   });
   window.addEventListener('popstate', function () { nav('popstate'); onRoute(); });
+  // The extension sees the page's own pushState from its world through the Navigation API and calls this.
+  state.route = function () { nav('navigate'); onRoute(); };
 
   if (has('console')) levels.forEach(function (level) {
     var orig = console[level];
@@ -361,7 +372,15 @@
   function registerTab() {
     api('POST', '/tabs/' + tab, { url: scrubString(location.href), title: cap(document.title, 200), session: SESSION || null, control: SESSION ? undefined : control }).then(function (r) { if (r.agents) setAgents(r.agents); }, function () {});
   }
+  function liveOpen() { setConn(true); registerTab(); loadPins(); }
+  function liveMsg(msg) {
+    if (msg.type === 'pin') upsert(msg.pin, msg.event);
+    else if (msg.type === 'agents') setAgents(msg.agents || []);
+    else if (msg.type === 'cmd') runCmd(msg);
+  }
   function connectLive() {
+    // (the extension's worker holds one stream for all tabs and reconnects; open again means "reload the pins")
+    if (T) { T.live(tab, { open: liveOpen, error: function () { setConn(false); }, message: liveMsg }); return; }
     if (!window.EventSource) return;
     // EventSource can't send headers: trade the key for a ticket bound to this
     // origin and tab (useless to anyone else, so fine in a URL).
@@ -370,14 +389,12 @@
       return;
     }
     es = new EventSource(base + '/live?tab=' + encodeURIComponent(tab) + (G.ticket ? '&ticket=' + encodeURIComponent(G.ticket) : ''));
-    es.onopen = function () { setConn(true); registerTab(); loadPins(); };
+    es.onopen = liveOpen;
     es.onerror = function () { setConn(false); };
     es.onmessage = function (m) {
       var msg;
       try { msg = JSON.parse(m.data); } catch (e) { return; }
-      if (msg.type === 'pin') upsert(msg.pin, msg.event);
-      else if (msg.type === 'agents') setAgents(msg.agents || []);
-      else if (msg.type === 'cmd') runCmd(msg);
+      liveMsg(msg);
     };
   }
   function loadPins() {
@@ -1280,23 +1297,52 @@
     ['keydown', 'keypress', 'keyup'].forEach(function (t) { n.dispatchEvent(new KeyboardEvent(t, { key: k, bubbles: true, cancelable: true })); });
     if (k === 'Enter' && n.form && n.tagName === 'INPUT') { if (n.form.requestSubmit) n.form.requestSubmit(); else n.form.submit(); }
   }
+  // Real (trusted) input: with the browser extension, while agents may drive,
+  // its worker clicks and types through chrome.debugger at the element's point
+  // on screen. Resolves null without it: then synthetic DOM events, as always.
+  function real(n, type, extra) {
+    if (!(T && T.input)) return Promise.resolve(null);
+    var c = { type: type };
+    if (n) {
+      var b = n.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, hit = under(x, y);
+      // a real click lands on whatever is on top (Playwright refuses too)
+      if (hit && hit !== n && !n.contains(hit) && !hit.contains(n)) return Promise.reject(new Error('the element is covered by ' + selectorFor(hit) + ' at that point; scroll, close it, or act on that instead'));
+      c.x = x; c.y = y;
+    }
+    for (var k in extra) c[k] = extra[k];
+    return T.input(c);
+  }
+  var editable = function (n) { return n.isContentEditable || n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && !/^(checkbox|radio|file|range|color|submit|button|reset|image)$/i.test(n.type || '')); };
+  function selectAll(n) { try { if (n.select) n.select(); else { var r = document.createRange(); r.selectNodeContents(n); var s = getSelection(); s.removeAllRanges(); s.addRange(r); } } catch (e) {} }
+  var enter = function (n) { return real(null, 'press', { key: 'Enter' }).then(function (r) { if (r === null) key(n, 'Enter'); }); };
   var CMDS = {
     snapshot: function () { return snapshot(); },
-    click: function (a, ag) { var n = refEl(a.ref); return point(n, 'click', ag).then(function () { ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) { mouse(n, t); }); n.click(); if (n.focus) n.focus(); return sleep(150).then(snapshot); }); },
-    hover: function (a, ag) { var n = refEl(a.ref); return point(n, 'hover', ag).then(function () { ['pointerover', 'mouseover', 'mouseenter', 'mousemove'].forEach(function (t) { mouse(n, t); }); return snapshot(); }); },
-    fill: function (a, ag) { var n = refEl(a.ref); return point(n, 'type', ag).then(function () { n.focus(); setValue(n, String(a.text || '')); if (a.submit) key(n, 'Enter'); return sleep(100).then(snapshot); }); },
+    click: function (a, ag) { var n = refEl(a.ref); return point(n, 'click', ag).then(function () { return real(n, 'click'); }).then(function (r) { if (r === null) { ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) { mouse(n, t); }); n.click(); if (n.focus) n.focus(); } return sleep(150).then(snapshot); }); },
+    hover: function (a, ag) { var n = refEl(a.ref); return point(n, 'hover', ag).then(function () { return real(n, 'move'); }).then(function (r) { if (r === null) ['pointerover', 'mouseover', 'mouseenter', 'mousemove'].forEach(function (t) { mouse(n, t); }); return snapshot(); }); },
+    fill: function (a, ag) {
+      var n = refEl(a.ref), text = String(a.text || '');
+      return point(n, 'type', ag).then(function () {
+        n.focus();
+        if (!editable(n) || !(T && T.input)) return null;
+        selectAll(n); // typing replaces what is there
+        return real(null, 'fill', { text: text });
+      }).then(function (r) { if (r === null) setValue(n, text); if (a.submit) return enter(n); }).then(function () { return sleep(100).then(snapshot); });
+    },
     type: function (a, ag) {
       var n = a.ref ? refEl(a.ref) : document.activeElement || document.body;
       return (a.ref ? point(n, 'type', ag) : Promise.resolve()).then(function () {
         n.focus && n.focus();
-        String(a.text || '').split('').forEach(function (ch) { n.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true })); if ('value' in n) setValue(n, (n.value || '') + ch); n.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true })); });
-        if (a.submit) key(n, 'Enter');
-        return sleep(100).then(snapshot);
-      });
+        return real(null, 'type', { text: String(a.text || '') });
+      }).then(function (r) {
+        if (r === null) String(a.text || '').split('').forEach(function (ch) { n.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true })); if ('value' in n) setValue(n, (n.value || '') + ch); n.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true })); });
+        if (a.submit) return enter(n);
+      }).then(function () { return sleep(100).then(snapshot); });
     },
-    press: function (a) { key(document.activeElement || document.body, String(a.key || 'Enter')); return sleep(100).then(snapshot); },
+    press: function (a) { return real(null, 'press', { key: String(a.key || 'Enter') }).then(function (r) { if (r === null) key(document.activeElement || document.body, String(a.key || 'Enter')); return sleep(100).then(snapshot); }); },
+    // a <select> is set, not clicked (its popup is native UI; Playwright does the same)
     select: function (a, ag) { var n = refEl(a.ref); return point(n, 'select', ag).then(function () { var v = [].concat(a.value)[0]; var opt = Array.prototype.find.call(n.options, function (o) { return o.value === v || o.textContent.trim() === v; }); setValue(n, opt ? opt.value : v); return snapshot(); }); },
-    eval: function (a) { var f = new Function('return (' + a.code + ')')(); return Promise.resolve(typeof f === 'function' ? f() : f).then(function (v) { try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); } }); },
+    eval: function (a) { return real(null, 'eval', { code: String(a.code) }).then(function (r) { if (r !== null) return r; var f = new Function('return (' + a.code + ')')(); return Promise.resolve(typeof f === 'function' ? f() : f).then(function (v) { try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); } }); }); },
+    screenshot: function () { return real(null, 'screenshot', {}).then(function (r) { if (r === null) throw new Error('screenshots of your own tab need the broizer browser extension; use a Playwright session (omit "tab")'); return r; }); },
     goto: function (a) { setTimeout(function () { location.href = a.url; }, 50); return 'navigating to ' + a.url + '; take a snapshot once it loads'; }
   };
   function runCmd(msg) {

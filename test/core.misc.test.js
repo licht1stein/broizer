@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey } from '../src/core/routing.js';
 import { authorize, uniqueName, tabClaimAllowed, hostAllowed, corsHeaders } from '../src/core/policy.js';
-import { resolvePaths, findProjectRoot, projectConfig, chromeArgs } from '../src/core/config.js';
-import { planInit } from '../src/core/init.js';
+import { resolvePaths, findProjectRoot, projectConfig, chromeArgs, purgePlan } from '../src/core/config.js';
+import { planInit, initCommand } from '../src/core/init.js';
 import { normalizeArgs, targetOf, check, cleanRef, ACTION_NAMES } from '../src/core/actions.js';
 import { notificationsFor, pinRow, schemaOf, TOOLS } from '../src/core/tools.js';
 import { normalizeBatch, query, contextFor, appendWindow } from '../src/core/telemetry.js';
@@ -102,7 +102,41 @@ test('resolvePaths (table)', () => {
   assert.equal(findProjectRoot('/w/shop/src/deep', (p) => has.has(p)), '/w/shop');
   assert.equal(findProjectRoot('/w/blog', (p) => has.has(p)), '/w/blog');
   assert.equal(findProjectRoot('/tmp/x', (p) => has.has(p)), '/tmp/x');
-  assert.deepEqual(projectConfig({ origins: ['a', 3], strictOrigins: true }, '/w/shop'), { name: 'shop', origins: ['a'], strictOrigins: true });
+  assert.deepEqual(projectConfig({ origins: ['a', 3], strictOrigins: true }, '/w/shop'), { name: 'shop', origins: ['a'], strictOrigins: true, browser: { provider: 'local', errors: [] } });
+});
+
+test('purgePlan: state dir plus a socket outside it; never /, the home dir or its ancestors (table)', () => {
+  const t = [
+    [{ stateDir: '/h/.local/state/broizer', socket: '/h/.local/state/broizer/agent.sock', home: '/h' }, ['/h/.local/state/broizer'], null],
+    [{ stateDir: '/h/.local/state/broizer', socket: '/run/user/1000/broizer/agent.sock', home: '/h' }, ['/h/.local/state/broizer', '/run/user/1000/broizer/agent.sock'], null],
+    [{ stateDir: '/tmp/b/', home: '/h' }, ['/tmp/b'], null],
+    [{ stateDir: '/', socket: '/agent.sock', home: '/h' }, [], /refusing/],
+    [{ stateDir: '/h', home: '/h' }, [], /refusing/],
+    [{ stateDir: '/home', home: '/home/u' }, [], /refusing/],
+    [{ stateDir: '/home/u2', home: '/home/u' }, ['/home/u2'], null],
+  ];
+  for (const [w, remove, refuse] of t) {
+    const r = purgePlan(w);
+    assert.deepEqual(r.remove, remove, JSON.stringify(w));
+    if (refuse) assert.match(r.refuse, refuse); else assert.equal(r.refuse, null);
+  }
+});
+
+test('initCommand: bare `broizer` when asked, from the Nix store, or on PATH; else node + cli.js (table)', () => {
+  const node = '/usr/bin/node', checkout = '/home/u/broizer/src/cli.js', store = '/nix/store/abc-broizer-0.3.0/lib/node_modules/broizer/src/cli.js';
+  const cases = [
+    [{ cli: checkout, node }, [node, checkout], /not on PATH/],
+    [{ cli: checkout, node, bare: true }, ['broizer'], /--bare/],
+    [{ cli: checkout, node, onPath: true }, ['broizer'], /PATH/],
+    [{ cli: store, node }, ['broizer'], /Nix store/],
+    [{ cli: store, node, onPath: false, bare: false }, ['broizer'], /Nix store/],
+    [{ cli: '/home/u/nix/store/x/cli.js', node }, [node, '/home/u/nix/store/x/cli.js'], /not on PATH/],
+  ];
+  for (const [input, cmd, why] of cases) {
+    const r = initCommand(input);
+    assert.deepEqual(r.cmd, cmd, JSON.stringify(input));
+    assert.match(r.why, why);
+  }
 });
 
 test('planInit merges with what is there and is idempotent', () => {

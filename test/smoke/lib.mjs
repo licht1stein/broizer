@@ -67,11 +67,11 @@ export async function cdp(wsUrl) {
   return { send, evaluate, key, click, shot, close: () => ws.close() };
 }
 
-export async function humanBrowser(work, width = 1280, height = 820) {
+export async function humanBrowser(work, width = 1280, height = 820, profile = 'human-chrome') {
   const chrome = await findChrome();
   if (!chrome) return null;
   const port = await freePort();
-  const p = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(work, 'human-chrome')}`, `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' });
+  const p = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(work, profile)}`, `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' });
   cleanups.push(() => p.kill('SIGKILL'));
   const targets = await until(async () => { try { const t = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); return t.some((x) => x.type === 'page') && t; } catch { return null; } }, 10000, 'chrome');
   const page = await cdp(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);

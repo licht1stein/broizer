@@ -200,7 +200,10 @@ export const RUN = {
   },
 
   async tabs(ctx) {
-    return { text: ctx.session.context.pages().map((p, i) => `${p === ctx.page ? '*' : ' '} [${i}] ${p.url()}`).join('\n') };
+    const s = ctx.session;
+    // Where the browser lives, when it is not the one broizer launched here.
+    const head = s.provider && s.provider !== 'local' ? `browser: ${s.provider}${s.liveView ? '; live view: the human gets the link from `broizer status`' : ''}\n` : '';
+    return { text: head + s.context.pages().map((p, i) => `${p === ctx.page ? '*' : ' '} [${i}] ${p.url()}`).join('\n') };
   },
   async tab_new(ctx, a) {
     const p = await ctx.session.context.newPage();

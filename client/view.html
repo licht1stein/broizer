@@ -1,0 +1,254 @@
+<!doctype html>
+<!-- broizer view: watch an agent's browser session and take over with mouse
+     and keyboard. Static and secret-free: the view token arrives in the URL
+     fragment (`broizer view` prints it), moves to sessionStorage, and only
+     ever leaves in the x-broizer-key header. Frames come in over SSE, input
+     goes out as small POSTs. No dependencies. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>broizer view</title>
+<style>
+  :root { --bg: #f4f4f5; --bar: #ffffff; --fg: #18181b; --mut: #71717a; --line: #e4e4e7; --field: #f4f4f5; --acc: #7c3aed; --ok: #16a34a; --warn: #d97706; --bad: #dc2626; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #09090b; --bar: #18181b; --fg: #fafafa; --mut: #a1a1aa; --line: #27272a; --field: #27272a; --acc: #a78bfa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--bar); border-bottom: 1px solid var(--line); }
+  header button { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); font-size: 16px; cursor: pointer; }
+  header button:hover:not(:disabled) { background: var(--field); }
+  header button:disabled { opacity: .35; cursor: default; }
+  #url { flex: 1; min-width: 80px; height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: var(--field); color: var(--fg); font: inherit; }
+  #url:focus { outline: none; border-color: var(--acc); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--field); color: var(--mut); white-space: nowrap; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; }
+  .chip b { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut); flex: none; }
+  .live .dot { background: var(--ok); } .warn .dot { background: var(--warn); } .bad .dot { background: var(--bad); }
+  .brand { font-weight: 700; color: var(--acc); padding: 0 4px; }
+  main { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  #screen { position: relative; display: none; box-shadow: 0 1px 12px rgba(0,0,0,.25); background: #fff; }
+  #screen img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  /* Focus target for keyboard, paste and IME: invisible, covers the picture. */
+  #keys { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; resize: none; opacity: 0; cursor: default; caret-color: transparent; overflow: hidden; }
+  #screen.focused { outline: 2px solid var(--acc); outline-offset: 2px; }
+  #msg { position: absolute; max-width: 460px; padding: 18px 20px; border-radius: 12px; background: var(--bar); border: 1px solid var(--line); text-align: center; }
+  #msg h1 { font-size: 15px; margin: 0 0 6px; } #msg p { margin: 0; color: var(--mut); } #msg code { background: var(--field); padding: 1px 5px; border-radius: 4px; color: var(--fg); }
+  #toast { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 7px 12px; border-radius: 8px; background: var(--fg); color: var(--bg); opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: .92; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">broizer</span>
+  <button id="back" title="Back">&#8592;</button>
+  <button id="fwd" title="Forward">&#8594;</button>
+  <button id="reload" title="Reload">&#8635;</button>
+  <input id="url" spellcheck="false" autocomplete="off" placeholder="URL" aria-label="Page URL">
+  <span class="chip" id="who" title="Which agent drives this session"><b>…</b></span>
+  <span class="chip warn" id="conn"><span class="dot"></span><span id="connText">connecting</span></span>
+</header>
+<main>
+  <div id="screen"><img id="img" alt="the agent's browser"><textarea id="keys" aria-label="Keyboard input for the agent's browser" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea></div>
+  <div id="msg"><h1>Connecting…</h1><p></p></div>
+  <div id="toast"></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var screen = $('screen'), img = $('img'), keys = $('keys'), url = $('url');
+  var MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  var V = window.__view = { frames: 0, state: 'connecting', meta: null, error: null };
+
+  // ------------------------------------------------------------ the token
+  var cred = null;
+  var h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('s') && h.get('t')) {
+    cred = { s: h.get('s'), t: h.get('t') };
+    try { sessionStorage.setItem('broizer:view', JSON.stringify(cred)); } catch (e) {}
+    // Out of the address bar, history and screenshots; a reload finds it again.
+    history.replaceState(null, '', location.pathname);
+  } else {
+    try { cred = JSON.parse(sessionStorage.getItem('broizer:view') || 'null'); } catch (e) {}
+  }
+
+  function message(title, text, html) {
+    var m = $('msg');
+    m.style.display = title ? '' : 'none';
+    m.querySelector('h1').textContent = title || '';
+    var p = m.querySelector('p');
+    if (html) p.innerHTML = html; else p.textContent = text || '';
+  }
+  function conn(state, text) {
+    V.state = state;
+    $('conn').className = 'chip ' + ({ live: 'live', closed: 'bad', denied: 'bad' }[state] || 'warn');
+    $('connText').textContent = text || state;
+  }
+  var toastT = 0;
+  function toast(t) { var e = $('toast'); e.textContent = t; e.className = 'show'; clearTimeout(toastT); toastT = setTimeout(function () { e.className = ''; }, 2600); }
+  var CMD = '<code>broizer view</code>';
+  function denied(err) {
+    V.error = err;
+    conn('denied', 'no access');
+    screen.style.display = 'none';
+    var closed = /not open/.test(err);
+    message(closed ? 'This browser session is not open' : 'This viewer link does not work', null,
+      (closed ? 'The agent closed it, or the daemon restarted. ' : 'The token is wrong or belongs to a session that has closed since. ') + 'Run ' + CMD + ' again for a fresh link.');
+  }
+
+  if (!cred) {
+    conn('denied', 'no token');
+    message('Open the link from ' + 'broizer view', null, 'Run ' + CMD + ' (or <code>broizer view --session NAME</code>) where the agent runs and open the URL it prints. The link carries the key to that one session.');
+    return;
+  }
+  document.title = 'broizer view · ' + cred.s;
+
+  function api(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-broizer-key': cred.t }, body: JSON.stringify(body || {}), cache: 'no-store' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; }); });
+  }
+
+  // ------------------------------------------------------------- frames
+  var es = null, retry = 0, ended = false;
+  function connect() {
+    if (ended) return;
+    conn(V.frames ? 'reconnecting' : 'connecting');
+    api('/view/ticket', { session: cred.s }).then(function (r) {
+      if (r.status === 403) return denied(r.error || 'forbidden');
+      if (!r.ticket) throw new Error(r.error || 'no ticket');
+      es = new EventSource('/view/live?ticket=' + encodeURIComponent(r.ticket));
+      es.onopen = function () { retry = 0; conn('live'); };
+      es.addEventListener('frame', function (e) {
+        var f = JSON.parse(e.data);
+        img.src = 'data:image/jpeg;base64,' + f.d;
+        if (!V.frames++) { screen.style.display = 'block'; message(''); }
+        if (f.w && f.h && (f.w !== fw || f.h !== fh)) { fw = f.w; fh = f.h; fit(); }
+      });
+      es.addEventListener('meta', function (e) { meta(JSON.parse(e.data)); });
+      es.addEventListener('closed', function () { ended = true; es.close(); conn('closed', 'session closed'); screen.style.display = 'none'; message('The agent closed this browser session', 'Run broizer view again when it opens a new one.'); });
+      // A dropped stream (daemon restart, sleep, tunnel hiccup): new ticket, new stream.
+      es.onerror = function () { es.close(); again(); };
+    }).catch(again);
+  }
+  function again() { if (ended || V.state === 'denied') return; conn('reconnecting'); setTimeout(connect, Math.min(8000, 500 * Math.pow(2, retry++))); }
+
+  var fw = 1280, fh = 800;
+  function fit() {
+    var box = screen.parentNode.getBoundingClientRect();
+    var k = Math.min((box.width - 24) / fw, (box.height - 24) / fh);
+    screen.style.width = Math.max(1, Math.floor(fw * k)) + 'px';
+    screen.style.height = Math.max(1, Math.floor(fh * k)) + 'px';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  function meta(m) {
+    V.meta = m;
+    if (document.activeElement !== url) url.value = m.url || '';
+    var who = $('who');
+    who.innerHTML = '';
+    var b = document.createElement('b');
+    b.textContent = m.crashed ? 'browser restarting' : m.paused ? 'Stopped' : (m.agent || 'agent') + ' is driving';
+    who.appendChild(b);
+    if (m.tabs > 1) who.appendChild(document.createTextNode(' · tab ' + (m.tab + 1) + ' of ' + m.tabs));
+    who.title = m.paused ? 'You pressed Stop; the agent asks before it continues. Resume in the page.' : 'Session ' + m.session;
+    document.title = (m.title ? m.title + ' · ' : '') + 'broizer view · ' + m.session;
+    if (m.viewport && m.viewport.width) { fw = m.viewport.width; fh = m.viewport.height; fit(); }
+  }
+
+  // -------------------------------------------------------------- input
+  // Batched and in order: at most one POST in flight; mouse moves coalesce.
+  var queue = [], busy = false;
+  function push(ev) {
+    var last = queue[queue.length - 1];
+    if (ev.type === 'mouse' && ev.action === 'move' && last && last.type === 'mouse' && last.action === 'move' && last.buttons === ev.buttons) queue[queue.length - 1] = ev;
+    else if (ev.type === 'wheel' && last && last.type === 'wheel') { last.dx += ev.dx; last.dy += ev.dy; last.x = ev.x; last.y = ev.y; }
+    else queue.push(ev);
+    flush();
+  }
+  function flush() {
+    if (busy || !queue.length || V.state === 'denied') return;
+    busy = true;
+    var batch = queue.splice(0, 64);
+    api('/view/input', { session: cred.s, mac: MAC, events: batch }).then(function (r) {
+      if (r.status === 403) denied(r.error || 'forbidden');
+      else if (r.status !== 200 && r.error) toast(r.error);
+    }, function () { toast('input not delivered (connection?)'); }).then(function () { busy = false; flush(); });
+  }
+  V.pending = function () { return queue.length + (busy ? 1 : 0); };
+
+  var mods = function (e) { return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0); };
+  var at = function (e) { var r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+  var BTN = ['left', 'middle', 'right'];
+  var down = 0;
+  function mouse(action, e) {
+    var p = at(e);
+    push({ type: 'mouse', action: action, x: p.x, y: p.y, button: action === 'move' ? 'none' : BTN[e.button] || 'left', buttons: e.buttons, clicks: e.detail || 1, mods: mods(e) });
+  }
+  keys.addEventListener('mousedown', function (e) { e.preventDefault(); keys.focus({ preventScroll: true }); down++; mouse('down', e); });
+  keys.addEventListener('mousemove', function (e) { mouse('move', e); });
+  window.addEventListener('mousemove', function (e) { if (down && e.target !== keys) mouse('move', e); });
+  window.addEventListener('mouseup', function (e) { if (!down) return; down = Math.max(0, down - 1); mouse('up', e); });
+  keys.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  keys.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1, p = at(e);
+    push({ type: 'wheel', x: p.x, y: p.y, dx: e.deltaX * k, dy: e.deltaY * k, mods: mods(e) });
+  }, { passive: false });
+
+  var held = {};
+  keys.addEventListener('keydown', function (e) {
+    if (e.isComposing || e.keyCode === 229) return;          // IME at work: its text comes on compositionend
+    var paste = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'v' || e.key === 'V');
+    if (paste) return;                                       // let the browser fire "paste" with the clipboard
+    e.preventDefault();
+    held[e.code] = { key: e.key, keyCode: e.keyCode };
+    push({ type: 'key', action: 'down', key: e.key, code: e.code, keyCode: e.keyCode, mods: mods(e), repeat: e.repeat, location: e.location });
+  });
+  keys.addEventListener('keyup', function (e) {
+    if (!held[e.code]) return;
+    delete held[e.code];
+    e.preventDefault();
+    push({ type: 'key', action: 'up', key: e.key, code: e.code, keyCode: e.keyCode, mods: mods(e), location: e.location });
+  });
+  keys.addEventListener('paste', function (e) {
+    e.preventDefault();
+    var t = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+    if (t) push({ type: 'text', text: t.slice(0, 10000) });
+  });
+  var composing = false;
+  keys.addEventListener('compositionstart', function () { composing = true; });
+  keys.addEventListener('compositionend', function (e) { composing = false; if (e.data) push({ type: 'text', text: e.data }); keys.value = ''; });
+  // Typed keys never reach the textarea (keydown is cancelled), so text that
+  // does arrive came another way: dictation, an emoji picker, autofill.
+  keys.addEventListener('input', function () { if (composing) return; if (keys.value) push({ type: 'text', text: keys.value.slice(0, 10000) }); keys.value = ''; });
+  keys.addEventListener('focus', function () { screen.classList.add('focused'); });
+  // Leaving the picture with a key held would leave it stuck down in the page.
+  keys.addEventListener('blur', function () {
+    screen.classList.remove('focused');
+    Object.keys(held).forEach(function (code) { push({ type: 'key', action: 'up', key: held[code].key, code: code, keyCode: held[code].keyCode, mods: 0 }); });
+    held = {};
+  });
+
+  // --------------------------------------------------------- the chrome
+  $('back').onclick = function () { push({ type: 'nav', action: 'back' }); };
+  $('fwd').onclick = function () { push({ type: 'nav', action: 'forward' }); };
+  $('reload').onclick = function () { push({ type: 'nav', action: 'reload' }); };
+  url.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var u = url.value.trim();
+    if (!u) return;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = (/^(localhost|127\.|\[::1\])/.test(u) ? 'http://' : 'https://') + u;
+    push({ type: 'nav', action: 'goto', url: u });
+    keys.focus({ preventScroll: true });
+  });
+  // Test and demo hook: where the picture is on screen.
+  V.rect = function () { var r = img.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
+
+  connect();
+})();
+</script>
+</body>
+</html>

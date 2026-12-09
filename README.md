@@ -1,20 +1,24 @@
 # broizer
 
-> Previously called *telltale*. The repo moved to licht1stein/broizer; GitHub redirects the old URL.
-
-Leave Figma-style comments on your running app, and have your coding agent
+Leave Figma-style comments on your running web app, and have your coding agent
 **get them pushed live**, reply in the thread, and resolve them. The agent can
-also drive a browser (Playwright, Wire-style refs) and sees your comments on
-the page it drives.
+also drive a browser, sees your comments on the page it drives, and you can
+watch it work and step in.
 
-- **One daemon per machine**, always on. Browsers talk to it over HTTP on
-  `127.0.0.1:7717`; agents talk to it over a Unix socket.
-- **No server to babysit.** `broizer install` makes it a login service; and
-  if it isn't running, the agent's MCP shim starts it.
-- **Any project, any site.** The page's origin decides which project (and so
-  which agent) gets a comment. Unknown sites land in a shared inbox.
-- **Reactive.** New comments are pushed to the agent (Claude Code channel +
-  hooks, standard MCP notifications), not polled.
+- **Comment on any page.** A Chrome extension (or a bookmarklet, or one script
+  tag) puts a small comment UI on the page. Click an element, type, send.
+- **Pushed, not polled.** New comments wake the agent (Claude Code hooks and
+  channels, standard MCP notifications for Codex, Cursor, opencode and others).
+- **Any project, any site.** The page's origin decides which project, and so
+  which agent, gets a comment. Unknown sites land in a shared inbox.
+- **Browser control built in.** One `browser` tool that returns the settled
+  page after every action; about half the calls and a third of the tokens of
+  comparable MCP servers on the same tasks ([benchmarks](docs/benchmarks.md)).
+- **Local by default.** One small daemon on `127.0.0.1`, started on demand.
+  Nothing leaves your machine.
+
+Status: early (0.3). It works and is tested end to end, but commands, tool
+schemas and file formats may still change between versions.
 
 | Comment mode | New comment | Thread with an agent reply | Comments panel |
 | --- | --- | --- | --- |
@@ -39,7 +43,7 @@ the page it drives.
 ```mermaid
 flowchart LR
   subgraph Browser["Your browser (any tab)"]
-    UI["t.js: comments UI<br/>closed shadow root"]
+    UI["comments UI (t.js)<br/>via extension, bookmarklet or script tag"]
   end
   subgraph PW["Playwright session (optional)"]
     PWP["agent-driven page<br/>same UI + driving strip"]
@@ -112,14 +116,17 @@ are tables; the core is tested without sockets, files or a clock
 
 ## Quick start
 
-Requires Node 20+. The repo is private, so install from GitHub (needs your
-GitHub access) or from a clone:
+Requires Node 20+ on macOS or Linux. Install from GitHub or from a clone:
 
 ```bash
 npm i -g github:licht1stein/broizer        # or: git clone … && cd broizer && npm i && npm link
 broizer install                            # login service (systemd user unit / launchd agent)
 broizer install --browser                  # optional: Playwright for agent browser control
 ```
+
+With Nix: `nix profile install github:licht1stein/broizer` (Playwright and, on
+Linux, Chromium included). There is also a NixOS module; see
+[docs/nix.md](docs/nix.md).
 
 In each project you want comments for:
 
@@ -130,7 +137,21 @@ broizer init        # writes .mcp.json (auto-starts `broizer mcp`) + Claude Code
 
 Then load the comment UI in your app, one of:
 
-- **Bookmarklet** (any site, nothing to change): open http://127.0.0.1:7717,
+- **Chrome extension** (recommended; Chrome, Chromium, Edge, Brave). Run
+  `broizer extension`: it prints a folder. In `chrome://extensions` switch on
+  Developer mode, click **Load unpacked**, choose that folder, and pin broizer
+  in the toolbar. It pairs with the daemon by itself; there is no key to copy.
+  - On localhost pages that belong to a project (your dev servers) the comment
+    UI appears on its own.
+  - Anywhere else, click the toolbar button or press **Alt+Shift+B**. The
+    popup's "Show automatically on this site" makes it stick.
+  - It works on sites with a strict Content-Security-Policy, never triggers
+    Chrome's local network prompt, and gives agents real input when you let
+    them drive your tab.
+  - The badge counts open comments on the page. The popup shows the daemon,
+    the project this page goes to, the agents listening, and "Let agents drive
+    this tab". If the daemon is on another port, set it in the options.
+- **Bookmarklet** (any site, nothing to install): open http://127.0.0.1:7717,
   drag *broizer* to your bookmarks bar, click it on the page.
 - **Script tag** in your dev build: `<script src="http://127.0.0.1:7717/t.js" data-broizer></script>`
   (`broizer snippet` prints it).
@@ -294,14 +315,53 @@ One `browser` tool with an `action`: `goto`, `back`, `reload`, `snapshot`,
   tasks it takes about half the calls and a third of the response text:
   [docs/benchmarks.md](docs/benchmarks.md).
 - **Your own tab** (`tab: "<id>"` from `tabs`): only after you switch on
-  **Let agents drive** in that tab's toolbar (the arrow button). Supports
-  `snapshot`, `click`, `hover`, `fill`, `type`, `press`, `select`, `eval`,
-  `goto`. Switch it off any time; the strip stays visible while it's on.
+  **Let agents drive** in that tab's toolbar (the arrow button, or the
+  extension popup). Supports `snapshot`, `click`, `hover`, `fill`, `type`,
+  `press`, `select`, `eval`, `goto`, and with the extension `screenshot`.
+  Switch it off any time; the strip stays visible while it's on.
+  With the extension the input is real: while the switch is on it attaches
+  Chrome's debugger to that tab (Chrome shows its "is debugging this browser"
+  bar) and clicks, hovers, types and presses keys at the element's point on
+  screen, so the page gets `event.isTrusted === true` events, `eval` runs in
+  the page's own JS world, and `screenshot` returns what you see. It detaches
+  the moment you switch it off, press Stop, close the tab, leave the page, or
+  close Chrome's bar. A click on an element covered by something else is
+  refused with what covers it. `tabs` marks such tabs `"extension": true`.
+  Without the extension the tab gets synthetic DOM events, as before.
+
+  | Extension popup | Your tab driven through the extension (the agent's own `screenshot`) |
+  | --- | --- |
+  | ![The toolbar popup: this page's origin, "Comments go to shop", claude-code@shop listening, switches for "Show automatically on this site" and "Let agents drive this tab"](docs/img/extension-popup.png) | ![The human's tab: "Agents may drive this tab" with Stop, the agent cursor typing "Ada!" into a field after a real click on "Buy now"](docs/img/extension-driving.png) |
 
 Playwright needs `playwright-core` (an optional dependency) and Chrome or
 Chromium: `broizer install --browser` sets that up and uses system Chrome
 when it finds one (`BROIZER_CHROME` to point elsewhere; `BROIZER_CHROME_ARGS` adds
 Chrome flags, e.g. `--force-device-scale-factor=2 --window-position=0,0`).
+
+### Browser providers
+
+Where a session's browser comes from. Set it per project in `.broizer.json`,
+or pass `provider` on the `goto` that opens a session (later calls ignore it):
+
+```jsonc
+{ "browser": { "provider": "attach", "url": "http://127.0.0.1:9222" } }
+{ "browser": { "provider": "kernel", "headless": false, "timeoutSeconds": 600 } }
+```
+
+| Provider | Does | Closing the session |
+| --- | --- | --- |
+| `local` (default) | launches Chrome/Chromium on this machine, as above | closes the browser; a crash reopens it at the last URL |
+| `attach` | connects to a browser you started with `--remote-debugging-port`, in a context of its own (CSP bypass and the overlay work as usual) | closes broizer's context and disconnects; the browser keeps running. If it dies, the next action says so; `goto` attaches again |
+| `kernel` | creates a browser in [Kernel](https://kernel.sh)'s cloud; the API key is read from `KERNEL_API_KEY` in the daemon's environment (`apiKeyEnv` picks another name containing `KERNEL`) | deletes the Kernel browser |
+
+- `attach` only takes `http://` or `ws://` on `127.0.0.1`, `localhost` or
+  `[::1]`. For a browser on another machine, tunnel its port here
+  (`ssh -L 9222:127.0.0.1:9222 host`) and attach to the local end.
+- `headless` from the tool applies to `local` only; Kernel takes it from the
+  config (non-headless by default, which gives a live view). `tabs` shows the
+  provider and Kernel's live view link.
+- Kernel's browser cannot reach this daemon's `127.0.0.1`, so the overlay
+  (comments, Stop) does not work there; driving does.
 
 ## The page UI
 
@@ -354,14 +414,87 @@ Script tag options: `data-capture="pins,console,errors,network"`,
 ## Remote machines and VMs
 
 The daemon only listens on loopback. If your browser and the agent are on
-different machines, run the daemon where the agent runs and forward the port:
+different machines, run the daemon where the agent runs (with its browser and
+dev server) and bring its port, plus your app's, to your laptop under the
+**same port numbers**: the daemon bakes `http://127.0.0.1:<port>` into the
+bookmarklet and the page script, routing matches the page's port against the
+VM's listeners, and the daemon refuses foreign `Host` headers.
+
+`broizer share` does that over [tailcat](https://github.com/tailscale/tailcat)
+(a point-to-point WireGuard tunnel: no account, no inbound port, outbound
+connections only, so it also works in sandboxes without SSH):
 
 ```bash
-ssh -L 7717:127.0.0.1:7717 devbox     # browser on your laptop, agent on devbox
+# on the VM, next to the running daemon; runs until Ctrl-C
+broizer share --app 3000
+#   prints a tc... address (once) and the exact command for your laptop
+
+# on your laptop
+broizer share --connect tc... --app 3000
+#   http://127.0.0.1:7717/   landing page and bookmarklet
+#   http://localhost:3000/   your app, with the overlay
+#   http://127.0.0.1:7717/view   viewer, if `broizer view` is available on the VM
 ```
 
-Or put it behind a reverse proxy you trust, and use the bookmarklet from the
-landing page (it carries the install key). Don't expose port 7717 publicly.
+The laptop needs only tailcat: `tailcat forward tc... 7717 3000` does the same
+(the VM side prints that line too). `--connect` refuses to start if one of the
+ports is already taken here (a local broizer daemon on 7717, say) instead of
+picking another one; stop it first (`broizer stop`).
+
+- **The address is a secret.** Whoever holds it reaches the daemon (and the
+  listed ports) as if local, including the landing page with your install key.
+  Send it privately. Each `share` uses a fresh tailcat key, so Ctrl-C ends the
+  tunnel and the address for good. broizer never writes it to a file, the
+  daemon, its log or `status`; tailcat's own output is passed on with it
+  removed. It does show in the laptop's process list while `tailcat forward`
+  runs (tailcat takes it as an argument), and in your shell history.
+- **Pin your laptop:** `broizer share --identity` on the laptop prints its
+  tailcat client key (tailcat keeps it as `client-default`, which `tailcat
+  forward` uses by itself); start the VM side with `broizer share --allow
+  nodekey:... --app 3000` and only that key gets in. tailcat's `--log` access
+  lines show who connected.
+- Only TCP port numbers are accepted. The agent socket is never shared: it has
+  no authentication beyond its file mode.
+- Needs tailcat 0.8.0 or newer (tested with 0.8.0): it is in this repo's Nix dev
+  shell, or `nix profile install nixpkgs#tailcat`, or a release binary from
+  the tailcat project. broizer never downloads it.
+
+With SSH access, a plain forward works just as well; `broizer share --via ssh
+HOST --app 3000` prints the line:
+
+```bash
+ssh -N -L 7717:127.0.0.1:7717 -L 3000:127.0.0.1:3000 myvm
+```
+
+Or put the daemon behind a reverse proxy you trust, and use the bookmarklet
+from the landing page (it carries the install key). Don't expose port 7717
+publicly.
+
+### Watching the agent's browser: `broizer view`
+
+An agent on a VM drives a headless browser you cannot see. `broizer view`
+prints a link that shows it live, on the port you already forward:
+
+```bash
+broizer view                    # the only open session; else it lists them
+broizer view --session shop     # http://127.0.0.1:7717/view#s=shop&t=bz_view_…
+```
+
+![The viewer: the agent's page live, with its URL, back/forward/reload, "claude-code@shop is driving" and the broizer overlay inside the picture](docs/img/view.png)
+
+The page shows the session's current tab (it follows popups and `tab_select`),
+its URL, back, forward and reload, and which agent drives it. Click, scroll and
+type into the picture: input goes to the page, so the broizer overlay works
+there too (press **C** to comment, **Stop** on the strip to keep the agent out).
+There is no lock; Stop is how you take over. The picture is a CDP screencast
+(JPEG over SSE) that runs only while a viewer is open.
+
+The link's token (`bz_view_…`, in the URL fragment, so it never reaches a
+server log) opens only the `/view` routes of that one session and dies when the
+session closes. Agents see that a view exists (`tabs`, `broizer status`), never
+the token. Limits: keys are sent as your browser reports them, so the page sees
+your layout's characters; IME and paste arrive as inserted text; copying out of
+the page does not reach your clipboard.
 
 ## Security
 
@@ -376,6 +509,9 @@ landing page (it carries the install key). Don't expose port 7717 publicly.
   a `data-key` attribute that the script removes; Playwright pages get their
   own session token, which only works for that session (and only that token
   can Stop/Resume it), so a site the agent visits never learns the install key.
+- `broizer view` links carry a per-session view token that works only on
+  `/view` (not the install key, not the page's session token, and from no
+  other page's origin); it is kept in memory and never logged or shown to agents.
 - A tab id is bound to the origin that registered it. `.broizer.json`
   `"strictOrigins": true` sends comments from unlisted localhost origins to the
   inbox instead of guessing the project.
@@ -392,14 +528,69 @@ landing page (it carries the install key). Don't expose port 7717 publicly.
 - The Playwright browser runs with CSP bypassed and Local Network Access checks
   off (so the in-page UI can reach the daemon). It's a separate automation
   profile, not your everyday browser.
+- A debugging port gives full control of a browser, so `attach` connects only
+  to loopback URLs; reach a remote browser through a tunnel, never a public
+  port. The only other CDP endpoint broizer dials is the authenticated `wss://`
+  URL Kernel's API returns. A project file cannot choose where the Kernel key
+  is sent (`BROIZER_KERNEL_API` is read from the daemon's environment only).
+- **The Chrome extension** never gives a page a key.
+  - Only its service worker talks to the daemon. The comment UI runs in the
+    extension's isolated world, where the page's scripts cannot reach it, and
+    asks the worker. The worker names the page by the origin Chrome reports,
+    never by what the page says, and relays only the routes the UI uses.
+  - Pairing: the daemon hands the extension a token (derived from the install
+    key and the extension's id) on `POST /ext/pair`, and only when the
+    request's `Origin` is `chrome-extension://<broizer's id>`. The id is fixed
+    by the public key in the manifest; `BROIZER_EXTENSION_IDS` allows others
+    (a fork, a store build). The token is refused from any other origin, is
+    kept in `chrome.storage.session` (memory, not readable by content
+    scripts), and dies with the install key.
+  - A web page cannot obtain or use the token: browsers set `Origin`, the
+    pairing and `/ext/*` answers carry no CORS headers, and the preflight does
+    not allow the page header.
+  - Another extension cannot ask as broizer. One with host access to
+    `127.0.0.1` can already read the landing page, which holds the install
+    key, so it is as trusted as any local process.
+  - A local process can fake any `Origin`, and can read the install key file
+    anyway, so the extension adds no new way in.
+  - Permissions: `activeTab` and `scripting` (start on the current tab when
+    you click; no access to all sites), host access to `127.0.0.1` (the
+    daemon) and `localhost` (dev servers, only when the daemon routes them to
+    a project), other sites one at a time when you switch on "Show
+    automatically on this site" (Chrome asks), `storage`, and `debugger` (used
+    only while you let agents drive that tab). The reasons are in
+    `extension/background.js`.
+
+To report a vulnerability, please open a private security advisory on GitHub
+rather than a public issue.
 
 ## Limitations
 
-- No browser extension yet; the bookmarklet covers "any site". Chrome may ask
-  for local network access the first time a public site loads the script.
-- Driving your own tab uses synthetic DOM events (no trusted input, no
-  screenshots); use a Playwright session for anything serious.
+- The extension is loaded unpacked (Developer mode), not from the Chrome Web
+  Store; Chrome reminds you of that at startup. After `git pull`, reload it in
+  `chrome://extensions` (UI-only changes to `client/t.js` reach it through
+  `broizer extension`, which refreshes its copy). Firefox and Safari: no.
+- In the extension the overlay lives in an isolated world, so comments carry no
+  React/Vue component names (those are properties the page's JS sets). Console
+  messages, uncaught errors and failed requests are still captured, by a small
+  script in the page's world (`extension/page.js`) that holds nothing and
+  only hands log entries over; it starts with the overlay, so messages logged
+  before that are missed. Add the script tag in a dev build for component names
+  (the extension then steps back).
+- Without the extension (script tag, bookmarklet) Chrome may ask for local
+  network access the first time a public site loads the script, sites with a
+  strict CSP block it, and driving your own tab uses synthetic DOM events (no
+  trusted input, no screenshots); use a Playwright session for anything serious.
+- With the extension, a `<select>` is set rather than clicked open (its popup is
+  native UI; Playwright does the same). Not tested yet: screenshots of a tab
+  that is not the visible one in its window, and real clicks on pages under
+  browser zoom. A background tab whose connection dropped reconnects (and
+  catches up) when you show it. Closing Chrome's "is debugging" bar switches
+  control off.
 - Channels are a Claude Code research preview and need the flag above.
+- Windows is not supported yet.
+- The Kernel browser provider has only been tested against a fake API, not the
+  real service.
 - macOS (launchd, `lsof` routing) is implemented but less tested than Linux.
   The systemd user unit is tested (Ubuntu 24.04, aarch64); on Linux arm64
   there is no Google Chrome, so `broizer install --browser` downloads
@@ -415,24 +606,51 @@ landing page (it carries the install key). Don't expose port 7717 publicly.
 
 ## Development
 
+The repo has a Nix flake with Node 22, Chromium (Linux) and tailcat:
+`direnv allow` once (or `nix develop`), then:
+
 ```bash
 npm install
 npm test                                      # unit + integration (node --test)
-npm run smoke                                 # full end-to-end with headless Chrome
+npm run smoke                                 # full end-to-end with headless Chrome, then the extension's
+npm run smoke:extension                       # the extension only (needs a Chromium that honours --load-extension)
 BROIZER_SCREENSHOTS=docs/img npm run smoke   # refresh the README screenshots
 npm run demo                                  # demo app on :3000 (daemon must be running)
+BROIZER_TUNNEL_TEST=1 node --test test/smoke/share-tunnel.mjs   # real tailcat tunnel (network)
 cd bench && npm i && node run.mjs             # broizer vs Playwright MCP vs Chrome DevTools MCP
 ```
 
-[docs/review.md](docs/review.md) is the architecture/security review behind
-v0.3.0; [docs/benchmarks.md](docs/benchmarks.md) has the comparison.
+[docs/design.md](docs/design.md) explains the direction and what comes next,
+[docs/review.md](docs/review.md) is the architecture and security review behind
+v0.3.0, [docs/benchmarks.md](docs/benchmarks.md) has the comparison, and
+[docs/agent-compat.md](docs/agent-compat.md) the tested agent setups.
 
 The smoke test runs the real daemon, two projects with their own dev servers
 and their own MCP agents (SDK stdio clients spawning `broizer mcp`), and a
 headless Chrome as the human: it comments through the UI, checks the push
 arrives without polling, claims/replies/resolves and watches the page update,
-drives Playwright by ref, controls the human's tab after opt-in, checks
-routing, the `.feedback/` mirror and both Claude Code hooks.
+drives Playwright by ref, controls the human's tab after opt-in, watches and
+drives a session through `broizer view`, checks routing, the `.feedback/`
+mirror and both Claude Code hooks. The extension smoke test loads the unpacked
+extension into Chromium and repeats the human flows through it.
 
 See [docs/wire-notes.md](docs/wire-notes.md) for the browser-control design
 notes this borrows from.
+
+## Contributing
+
+Issues and pull requests are welcome. Before sending a change:
+
+- Run `npm test` and `npm run smoke`; both must pass. Changes to the `browser`
+  tool should also keep the benchmark's call counts (`bench/`).
+- Keep decisions in `src/core/` (pure functions, tested without sockets, files
+  or a clock) and I/O in the shell around it. MCP tools, browser actions and
+  HTTP routes are tables; a new one is a new row.
+- No new runtime dependencies without a good reason. The page script and the
+  extension have none and no build step.
+- Anything a page sends is untrusted. If a change touches a route, a token or
+  what agents are shown, say in the pull request how it keeps that true.
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Mykhaylo Bilyanskyy.

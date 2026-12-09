@@ -175,3 +175,106 @@ test('browser: the agent cursor leaves soon after the action ends (the page may 
   assert.match((await b('eval', { code: probe(false) })).text, /true/, 'still pointing while the action runs');
   assert.match((await b('eval', { code: probe(true) })).text, /false/, 'gone 0.7 s after the action ended');
 });
+
+test('view: a second browser watches the session and drives it with mouse and keyboard; follows popups and a crash', { skip, timeout: 120000 }, async (t) => {
+  const { d, a, b, origin } = await setup(t);
+  await b('goto', { url: origin + '/lab.html' });
+  const r = await a.call('tabs.list', {});
+  assert.equal(r.sessions[0].view, 'broizer view --session shop', 'agents learn that a view exists ...');
+  assert.doesNotMatch(JSON.stringify(r), /bz_view_/, '... never its token');
+  const cli = await connectUnix(d.socket);
+  const { url } = await cli.call('view.open', {});
+  cli.close();
+
+  const { chromium } = await import('playwright-core');
+  const vb = await chromium.launch({ headless: true, executablePath: await browserPath() });
+  t.after(() => vb.close());
+  const vctx = await vb.newContext({ viewport: { width: 1000, height: 720 } });
+  const v = await vctx.newPage();
+  await v.goto(url);
+  await v.waitForFunction(() => window.__view.frames > 0, null, { timeout: 10000 });
+  assert.equal(new URL(v.url()).hash, '', 'the token leaves the address bar');
+  await v.waitForFunction(() => window.__view.meta && /lab\.html/.test(window.__view.meta.url) && window.__view.meta.agent === 'claude@shop');
+
+  const P = () => d.browsers.sessions.get('shop').page;
+  const val = (sel) => P().evaluate((s) => document.querySelector(s).value, sel);
+  // agent page CSS px -> a point on the viewer's picture
+  const toViewer = async (sel) => {
+    const box = await P().locator(sel).boundingBox();
+    const rc = await v.evaluate(() => window.__view.rect());
+    const vp = P().viewportSize();
+    return { x: rc.x + ((box.x + box.width / 2) / vp.width) * rc.width, y: rc.y + ((box.y + box.height / 2) / vp.height) * rc.height };
+  };
+  const clickIn = async (sel) => { const p = await toViewer(sel); await v.mouse.click(p.x, p.y); };
+
+  // click focuses the field; typing, Backspace, a shortcut (select all), Tab and Enter all land
+  await clickIn('[name=email]');
+  await until(() => P().evaluate(() => document.activeElement?.name === 'email'));
+  await v.keyboard.type('ada@example.coX');
+  await v.keyboard.press('Backspace');
+  await v.keyboard.type('m');
+  await until(async () => (await val('[name=email]')) === 'ada@example.com', 5000);
+  await v.keyboard.press('Control+A');
+  await v.keyboard.type('Grace@Example.com');
+  await until(async () => (await val('[name=email]')) === 'Grace@Example.com', 5000);
+  await v.keyboard.press('Tab');
+  await until(() => P().evaluate(() => document.activeElement?.name === 'plan'));
+  await v.keyboard.press('Shift+Tab');
+  await until(() => P().evaluate(() => document.activeElement?.name === 'email'));
+  await v.keyboard.press('Enter');
+  await until(() => P().evaluate(() => /Signed up/.test(document.getElementById('result').textContent)), 5000);
+  assert.match((await b('snapshot')).text, /Signed up Grace@Example\.com on free/, 'Enter submitted the form; the agent reads the result');
+
+  // a button click through the picture (the dialog it opens is the session's to answer)
+  await clickIn('#confirm');
+  await until(() => P().evaluate(() => document.getElementById('dialog-out').textContent === 'Deleted'));
+
+  // paste: the viewer's clipboard goes in as text
+  await vctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: d.base });
+  await clickIn('[name=email]');
+  await v.keyboard.press('Control+A');
+  await v.evaluate(() => navigator.clipboard.writeText('pasted@example.com'));
+  await v.keyboard.press('Control+V');
+  await until(async () => (await val('[name=email]')) === 'pasted@example.com', 5000);
+
+  // wheel scrolls the page
+  await P().evaluate(() => { document.body.style.minHeight = '4000px'; });
+  const mid = await v.evaluate(() => { const r = window.__view.rect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await v.mouse.move(mid.x, mid.y);
+  await v.mouse.wheel(0, 600);
+  await until(() => P().evaluate(() => window.scrollY > 100), 5000);
+
+  // the viewer's own controls: go to a URL, back
+  await v.fill('#url', origin + '/index.html');
+  await v.press('#url', 'Enter');
+  await until(() => /index\.html/.test(P().url()), 8000);
+  await v.waitForFunction(() => /index\.html/.test(window.__view.meta.url));
+  await v.click('#back');
+  await until(() => /lab\.html/.test(P().url()), 8000);
+
+  // follows the session: a popup the agent opens, then tab_select back
+  await b('click', { text: 'Open help' });
+  await v.waitForFunction(() => /index\.html/.test(window.__view.meta.url) && window.__view.meta.tabs === 2 && window.__view.meta.tab === 1, null, { timeout: 8000 });
+  const before = await v.evaluate(() => window.__view.frames);
+  await b('tab_select', { index: 0 });
+  await v.waitForFunction(() => /lab\.html/.test(window.__view.meta.url) && window.__view.meta.tab === 0, null, { timeout: 8000 });
+  await v.waitForFunction((n) => window.__view.frames > n, before, { timeout: 8000 });
+
+  // the browser crashes and the agent's next action reopens it: the picture comes back
+  const s = d.browsers.sessions.get('shop');
+  await s.browser.close();
+  await v.waitForFunction(() => window.__view.meta.crashed === true, null, { timeout: 8000 });
+  await b('snapshot');
+  const n0 = await v.evaluate(() => window.__view.frames);
+  await v.waitForFunction((n) => !window.__view.meta.crashed && /lab\.html/.test(window.__view.meta.url) && window.__view.frames > n, n0, { timeout: 10000 });
+  await clickIn('#confirm');
+  await until(() => P().evaluate(() => document.getElementById('dialog-out').textContent === 'Deleted'), 5000);
+
+  // the agent closes the session: the viewer says so, and its link is dead
+  await b('close');
+  await v.waitForFunction(() => window.__view.state === 'closed', null, { timeout: 8000 });
+  assert.match(await v.textContent('#msg'), /closed this browser session/);
+  await v.reload();
+  await v.waitForFunction(() => window.__view.state === 'denied');
+  assert.match(await v.textContent('#msg'), /not open|does not work/);
+});

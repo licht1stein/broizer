@@ -1,13 +1,13 @@
 # Agent compatibility
 
-Tested on 2026-12-07 on **porto** (NVIDIA DGX Spark, Ubuntu 24.04.4, aarch64,
+Tested on 2026-12-07 on an NVIDIA DGX Spark (Ubuntu 24.04.4, aarch64,
 Node 22.23.2 from Nix), broizer 0.3.0 + the fixes below, daemon running as a
 systemd user service, headless Playwright Chromium 159 (linux-arm64).
 
 Test project: a one-page app on `http://127.0.0.1:5181` (name field, Greet
 button, output paragraph) with `.broizer.json` listing that origin. Comments
 were posted to the daemon's `/events` endpoint the way the page script does;
-the comment UI itself is covered by `npm run smoke`, which also passes on porto.
+the comment UI itself is covered by `npm run smoke`, which also passes on that machine.
 
 Each agent was asked to (a) list and read the open comment, (b) open the page
 with the `browser` tool, fill the name, click Greet, read the result and take a
@@ -22,7 +22,7 @@ screenshot, (c) claim, reply to and resolve the comment.
 | **opencode** 2.4.1, `opencode run` (xai/grok-4.3) | ✅ | ✅ | ✅ 11 broizer calls, 28 s | n/a (no MCP push in `run`; use `watch` or `--on-pin`) |
 | **Codex** 0.172.0, `codex exec` | ✅ | ✅ | ✅ 10 calls, all completed | n/a |
 
-Codex note: the Codex login on porto had expired (refresh token already used),
+Codex note: the Codex login on the test machine had expired (refresh token already used),
 so Codex was driven by a scripted stand-in for the Responses API
 (`model_providers.fake`, `wire_api = "responses"`) that issues the same tool
 calls a model would. That exercises Codex's real MCP client, tool naming
@@ -100,7 +100,7 @@ loaded it.)
 ## Things to know
 
 - `broizer` starts with `#!/usr/bin/env node`, so the agent's PATH picks the
-  Node. On porto, zsh login shells get `/usr/bin/node` 18 while Nix's Node 22
+  Node. On the test machine, zsh login shells get `/usr/bin/node` 18 while Nix's Node 22
   is only on bash's PATH. `status` and `mcp` did start on 18, but 0.3.0
   declares Node ≥ 20 and is only tested there. If in doubt, put the full node
   path in the MCP config (`"command": "/path/to/node", "args": ["/path/to/broizer/src/cli.js", "mcp"]`).

@@ -12,17 +12,10 @@ import { ACTIONS, normalizeArgs, check, describeTarget } from '../core/actions.j
 import * as S from '../core/snapshot.js';
 import { scrubString } from '../core/scrub.js';
 import { RUN, ActionError } from './run.js';
-import { chromeArgs } from '../core/config.js';
+import { selectProvider } from '../core/config.js';
+import { PROVIDERS, findChrome } from './providers.js';
 
-const CHROME_PATHS = [
-  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
-];
-
-export function findChrome(env = process.env, exists = fs.existsSync) {
-  if (env.BROIZER_CHROME) return env.BROIZER_CHROME;
-  return CHROME_PATHS.find((p) => exists(p)) || null;
-}
+export { findChrome };
 
 // Playwright's own Chromium: what `broizer install --browser` downloads when
 // there is no system Chrome (always the case on Linux arm64, e.g. a DGX Spark).
@@ -52,8 +45,9 @@ const firstLine = (e) => String(e?.message || e).split('\n')[0].replace(/^\w+\.\
 export class Browsers {
   // initScript(sessionName, token) -> JS injected into every page
   // pinsFor(url) -> open pins on that page
-  constructor({ initScript, pinsFor = () => [], onState = () => {}, allowRunCode = false, launch = null, env = process.env, ownBase = () => '' } = {}) {
+  constructor({ initScript, pinsFor = () => [], onState = () => {}, allowRunCode = false, launch = null, env = process.env, ownBase = () => '', providers = PROVIDERS } = {}) {
     this.sessions = new Map();
+    this.providers = providers;   // src/browser/providers.js; injectable for tests
     this.ownBase = ownBase;   // () => the daemon's own origin; the page client's traffic to it is not the site's traffic
     this.initScript = initScript;
     this.pinsFor = pinsFor;
@@ -71,39 +65,68 @@ export class Browsers {
   list() {
     return [...this.sessions.values()].map((s) => ({
       name: s.name, project: s.project, headless: s.headless, paused: s.paused, agent: s.agent, crashed: !!s.crashed,
+      ...(s.provider !== 'local' ? { provider: s.provider, ...(s.liveView ? { live_view: s.liveView } : {}) } : {}),
       tabs: s.context && !s.crashed ? s.context.pages().map((p, i) => ({ index: i, url: p.url(), current: p === s.page })) : [],
+      // A live view is available; the human gets its URL (with the token) from
+      // this command, never from here (agents read this list).
+      view: `broizer view --session ${s.name}`,
     }));
   }
 
-  async open(name, { project, headless, agent, token } = {}) {
-    const hl = headless ?? (this.env.BROIZER_HEADLESS ? this.env.BROIZER_HEADLESS !== '0' : !hasDisplay(this.env));
-    if (!hl && !this.launch && !hasDisplay(this.env)) {
+  // provider: the `provider` argument of the opening call; config: the
+  // project's "browser" block (.broizer.json). See src/browser/providers.js.
+  async open(name, { project, headless, agent, token, provider, config } = {}) {
+    const sel = selectProvider(config, provider);
+    if (sel.error) throw new Error(sel.error);
+    const local = sel.name === 'local';
+    // headed/headless is ours to choose only for a browser we launch here
+    const hl = local ? headless ?? (this.env.BROIZER_HEADLESS ? this.env.BROIZER_HEADLESS !== '0' : !hasDisplay(this.env))
+      : sel.name === 'kernel' ? sel.options.headless ?? false : null;
+    if (local && !hl && !this.launch && !hasDisplay(this.env)) {
       throw new Error('a headed browser needs a display, and this daemon has none (no DISPLAY/WAYLAND_DISPLAY: it was probably auto-started by an MCP client with a trimmed environment). Restart it from your desktop session (`broizer stop && broizer daemon`, or `broizer install`), or drop headless:false.');
     }
-    const launch = this.launch || (async (opts) => (await loadChromium()).launch(opts));
-    const browser = await launch({
-      headless: hl,
-      executablePath: findChrome(this.env) || undefined,
-      args: [
-        // Wire's lesson: since Chrome 138 a public page talking to a loopback
-        // address waits on a Local Network Access prompt nobody answers in an
-        // automation profile. Our in-page UI talks to the daemon on 127.0.0.1.
-        '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights',
-        ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-        ...chromeArgs(this.env),
-      ],
-    });
-    // bypassCSP so the injected client works on any site.
-    const context = await browser.newContext({ bypassCSP: true, viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+    const chromium = {
+      launch: this.launch || (async (opts) => (await loadChromium()).launch(opts)),
+      connectOverCDP: async (...a) => (await loadChromium()).connectOverCDP(...a),
+    };
+    const lease = await this.providers[sel.name]({ headless: hl, env: this.env, options: sel.options, chromium });
+    const { browser, owned } = lease;
+    const notes = lease.note ? [lease.note] : [];
+    // bypassCSP so the injected client works on any site. Someone else's
+    // browser gets a context of its own too, so CSP is bypassed there as well
+    // and closing the session closes exactly what it opened. (Its default
+    // context was not usable: with Playwright 1.65 and Chromium 158 a goto in
+    // it timed out while the tab loaded fine, so broizer does not offer it.)
+    let context;
+    try {
+      context = await browser.newContext({ bypassCSP: true, viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+    } catch (e) {
+      await browser.close().catch(() => {});
+      await lease.release?.().catch(() => {});
+      throw owned ? e : new Error(`the attached browser would not open a separate context for broizer: ${firstLine(e)}`);
+    }
+    // A browser we did not launch lacks our --disable-features flag (see
+    // providers.js local): without this, Chrome blocks the overlay's calls
+    // from public pages to the daemon on 127.0.0.1 (Local Network Access).
+    if (!local) await context.grantPermissions(['local-network-access']).catch(() => {});
     const prev = this.sessions.get(name);
     const s = prev || { name, logs: [], logCursor: 0, viewCursor: 0, requests: [], reqCursor: 0, dialog: { accept: true }, dialogs: [], shown: new WeakMap() };
     Object.assign(s, { project, agent, headless: hl, browser, context, page: null, paused: false, crashed: null, closing: false, token: token || s.token || crypto.randomBytes(18).toString('base64url') });
+    Object.assign(s, { provider: sel.name, providerOptions: sel.options, owned, liveView: lease.liveView || null, remoteId: lease.id || null, release: lease.release || null, openNotes: notes });
     await context.addInitScript({ content: this.initScript(name, s.token) });
     context.on('page', (p) => this.attach(s, p));
     s.page = await context.newPage();
+    // Headless or not decides whether the agent cursor is animated; an
+    // attached browser tells us in its user agent.
+    if (s.headless === null) {
+      const cdp = await browser.newBrowserCDPSession().catch(() => null);
+      s.headless = /HeadlessChrome/.test((await cdp?.send('Browser.getVersion').catch(() => null))?.userAgent || 'HeadlessChrome');
+      await cdp?.detach().catch(() => {});
+    }
     browser.on('disconnected', () => {
       if (s.closing) return;
-      // Crashed or closed by the human: reopen at the same url on the next action.
+      // Crashed or closed by the human: the next action reopens it at the same
+      // url, or, for a browser broizer did not start, says it is gone.
       s.crashed = { url: s.lastUrl || null, at: Date.now() };
       this.onState();
     });
@@ -117,7 +140,7 @@ export class Browsers {
       s.logs.push({ at: new Date().toISOString(), url: scrubString(page.url()), ...e, text: scrubString(String(e.text ?? '')).slice(0, 4000) });
       if (s.logs.length > 2000) { s.logs.splice(0, 1000); s.logCursor = Math.max(0, s.logCursor - 1000); s.viewCursor = Math.max(0, s.viewCursor - 1000); }
     };
-    page.on('console', (m) => log({ type: 'console', level: m.type(), text: m.text(), source: scrubString(m.location()?.url || '') }));
+    page.on('console', (m) => (this.ownBase() && String(m.location()?.url || '').startsWith(this.ownBase())) || log({ type: 'console', level: m.type(), text: m.text(), source: scrubString(m.location()?.url || '') }));
     page.on('pageerror', (e) => log({ type: 'error', text: String(e.stack || e.message) }));
     page.on('dialog', (d) => {
       const pol = s.callDialog || s.dialog;
@@ -277,22 +300,31 @@ export class Browsers {
     const notes = [];
     if (action === 'close') {
       if (!s) return { text: `session ${name} is not open` };
-      s.closing = true;
-      await s.browser?.close().catch(() => {});
+      const problem = await this.teardown(s);
       this.sessions.delete(name);
       this.onState();
-      return { text: `closed session ${name}` };
+      return { text: `closed session ${name}${problem ? ` (${problem})` : ''}` };
+    }
+    if (s?.crashed && !s.owned) {
+      // Not ours to start again: say so, and let the next goto attach anew.
+      this.sessions.delete(name);
+      this.onState();
+      throw new Error(`the browser session "${name}" was attached to (${s.providerOptions?.url || s.provider}) is gone: it was closed or crashed. broizer did not start that browser, so it cannot reopen it. Start it again (with --remote-debugging-port) and use goto to attach anew.`);
     }
     if (s?.crashed) {
       const url = s.crashed.url;
-      await this.open(name, { project: s.project, headless: s.headless, agent: ctx.agent || s.agent, token: s.token });
+      await s.release?.().catch(() => {});
+      await this.open(name, { project: s.project, headless: s.headless, agent: ctx.agent || s.agent, token: s.token, provider: s.provider, config: s.providerOptions });
       if (url && action !== 'goto') await s.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
       notes.push(`the browser had closed or crashed; reopened${url && action !== 'goto' ? ' at ' + url : ''}`);
     }
     if (!s) {
       if (action !== 'goto' && action !== 'tab_new') throw new Error(`browser session "${name}" is not open; start with action "goto" and a url`);
-      s = await this.open(name, { project: ctx.project, headless: a.headless, agent: ctx.agent });
+      s = await this.open(name, { project: ctx.project, headless: a.headless, agent: ctx.agent, provider: a.provider, config: ctx.browser });
+    } else if (a.provider && a.provider !== s.provider) {
+      notes.push(`provider=${a.provider} ignored: session "${name}" already runs on ${s.provider} (close it first to switch)`);
     }
+    if (s.openNotes?.length) { notes.push(...s.openNotes); s.openNotes = []; }
     if (ctx.agent) s.agent = ctx.agent;
     if (s.paused) throw new Error('The human pressed Stop on the "agent is driving" strip. Ask them before continuing; they can press Resume in the page.');
     if (!s.page || s.page.isClosed()) s.page = s.context.pages().slice(-1)[0] || (await s.context.newPage());
@@ -356,8 +388,19 @@ export class Browsers {
     }
   }
 
+  // Ends a session. An owned browser is closed (and a cloud one deleted);
+  // someone else's keeps running: broizer closes its own context there (its
+  // tabs and popups), then disconnects. -> a problem worth reporting | null
+  async teardown(s) {
+    s.closing = true;
+    if (s.owned === false) await s.context?.close().catch(() => {});
+    await s.browser?.close().catch(() => {});
+    try { await s.release?.(); } catch (e) { return firstLine(e); }
+    return null;
+  }
+
   async closeAll() {
-    for (const s of this.sessions.values()) { s.closing = true; await s.browser?.close().catch(() => {}); }
+    for (const s of this.sessions.values()) await this.teardown(s);
     this.sessions.clear();
   }
 }

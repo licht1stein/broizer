@@ -364,6 +364,70 @@ async function main() {
   status.stderr.on('data', (d) => (st += d));
   await new Promise((r) => status.on('close', r));
   assert.match(st, /browser\s+shop/);
+  assert.match(st, /watch: broizer view --session shop/, 'status says a view is available ...');
+  assert.doesNotMatch(st, /bz_view_/, '... and never shows its token');
+
+  // --- broizer view: the human watches the agent's headless browser and takes over
+  const viewCmd = spawn(process.execPath, [CLI, 'view', '--session', 'shop'], { env: { ...process.env, ...env } });
+  let viewUrl = '';
+  viewCmd.stdout.on('data', (d) => (viewUrl += d));
+  await new Promise((r) => viewCmd.on('close', r));
+  viewUrl = viewUrl.trim();
+  assert.match(viewUrl, new RegExp(`^${base}/view#s=shop&t=bz_view_[A-Za-z0-9_-]{43}$`));
+  assert.doesNotMatch(JSON.stringify((await A.call('tabs')).json), /bz_view_/, 'the agent\'s tabs never carry the token');
+  const viewer = await humanBrowser(work, 1100, 760, 'viewer-chrome');
+  await viewer.send('Page.navigate', { url: viewUrl });
+  await until(() => viewer.evaluate('window.__view && window.__view.frames > 2'), 10000, 'frames in the viewer');
+  assert.equal(await viewer.evaluate('location.hash'), '', 'the token left the address bar');
+  // agent page CSS px -> the same spot on the viewer's picture
+  const viaViewer = async (x, y) => {
+    const rc = await viewer.evaluate('window.__view.rect()');
+    return { x: rc.x + (x / 1280) * rc.width, y: rc.y + (y / 800) * rc.height };
+  };
+  const agentRect = async (expr) => JSON.parse(/\{[\s\S]*\}/.exec((await A.call('browser', { action: 'eval', code: `(() => { const r = ${expr}; return { cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()` })).text)[0]);
+  const clickVia = async (r) => { const p = await viaViewer(r.cx, r.cy); await viewer.click(p.x, p.y); };
+  const typeVia = async (s) => { for (const ch of s) await viewer.key(ch, /[a-z]/i.test(ch) ? 'Key' + ch.toUpperCase() : '', ch.toUpperCase().charCodeAt(0), /[A-Z]/.test(ch) ? 8 : 0, ch); };
+  // a click
+  await A.call('browser', { action: 'eval', code: `(() => { document.body.insertAdjacentHTML('beforeend', '<button id="vbtn" style="position:fixed;left:40px;bottom:40px;z-index:5" onclick="this.textContent=\\'Clicked through the viewer\\'">Viewer target</button>'); return 1; })()` });
+  await clickVia(await agentRect('document.getElementById("vbtn").getBoundingClientRect()'));
+  await until(async () => /Clicked through the viewer/.test((await A.call('browser', { action: 'snapshot', grep: 'viewer' })).text), 5000, 'click through the viewer');
+  // typing: select all, type, Backspace
+  await clickVia(await agentRect('document.querySelector("[name=display_name]").getBoundingClientRect()'));
+  await viewer.key('a', 'KeyA', 65, 2); // Ctrl+A
+  await typeVia('Grace Hopperr');
+  await viewer.key('Backspace', 'Backspace', 8, 0);
+  await until(async () => /textbox "Display name"[^\n]*Grace Hopper(?!r)/.test((await A.call('browser', { action: 'snapshot', grep: 'Display name' })).text), 5000, 'typed through the viewer');
+  await shot(viewer, 'view.png');
+  step('broizer view: the URL (token in the fragment) opened in a second browser; frames arrive; a click and typing (Ctrl+A, text, Backspace) went through and the agent\'s snapshot shows them');
+  // a comment through the viewer: C, click the Save button, write, Enter (draft), Ctrl+Shift+Enter (send)
+  const commentsBefore = A.pushed.filter((n) => n.method === 'notifications/claude/channel').length;
+  await clickVia({ cx: 1200, cy: 780 }); // out of the name field first, or C types a "c" into it
+  await viewer.key('c', 'KeyC', 67, 0, 'c');
+  await until(async () => /true/.test((await A.call('browser', { action: 'eval', code: 'window.__broizer.ui.mode()' })).text), 4000, 'comment mode through the viewer');
+  await clickVia(await agentRect('document.querySelector("[data-testid=save]").getBoundingClientRect()'));
+  await sleep(300);
+  await viewer.send('Input.insertText', { text: 'Seen through the viewer: Save is too close to Cancel.' });
+  await viewer.key('Enter', 'Enter', 13, 0);
+  await sleep(200);
+  await viewer.key('Enter', 'Enter', 13, 10);
+  const viaPush = await until(() => A.pushed.filter((n) => n.method === 'notifications/claude/channel').slice(commentsBefore).find((n) => /Seen through the viewer/.test(n.params.content)), 6000, 'comment pushed from the viewer');
+  const viaPin = (await A.call('get_item', { id: viaPush.params.meta.pin_id })).json.pin;
+  assert.equal(viaPin.selector, 'button[data-testid="save"]', 'pinned on the element clicked through the viewer');
+  await A.call('claim', { id: viaPin.id });
+  await A.call('resolve', { id: viaPin.id, note: 'smoke' });
+  step(`comment through the viewer: C, click, text, Enter, Ctrl+Shift+Enter -> pin #${viaPin.number} on the Save button pushed to the agent`);
+  // Stop in the page's overlay, pressed through the viewer, keeps the agent out; Resume lets it back
+  await A.call('browser', { action: 'eval', code: 'window.__broizer.ui.collapse(true)' }); // the pill's Stop has a test hook (rect)
+  const stopR = await agentRect('window.__broizer.ui.rect("stop")');
+  await clickVia(stopR);
+  await until(() => viewer.evaluate('window.__view.meta && window.__view.meta.paused === true'), 5000, 'viewer shows Stopped');
+  await assert.rejects(A.call('browser', { action: 'snapshot' }), /pressed Stop/);
+  await clickVia(stopR);
+  await until(() => viewer.evaluate('window.__view.meta.paused === false'), 5000, 'viewer shows driving again');
+  assert.match((await A.call('browser', { action: 'snapshot' })).text, /### Snapshot/);
+  await A.call('browser', { action: 'eval', code: 'window.__broizer.ui.collapse(false)' });
+  viewer.close();
+  step('Stop on the overlay, clicked through the viewer, refused the agent\'s next action (viewer showed "Stopped"); Resume through the viewer let it continue');
 
   // --- live-tab control of the human's own tab
   await page.evaluate('window.__broizer.ui.control(true)');
@@ -419,7 +483,9 @@ async function main() {
   const settings = JSON.parse(fs.readFileSync(path.join(projA, '.claude', 'settings.local.json'), 'utf8'));
   assert.equal(settings.hooks.Stop[0].hooks[0].asyncRewake, true);
   const runHook = (which, input) => new Promise((resolve) => {
-    const h = spawn(process.execPath, [CLI, 'hook', which], { env: { ...process.env, ...env } });
+    // Interactive Claude Code: the wake hook waits only there (core/agents.js
+    // wakeMode), whatever session this smoke test itself runs in.
+    const h = spawn(process.execPath, [CLI, 'hook', which], { env: { ...process.env, ...env, CLAUDE_CODE_ENTRYPOINT: 'cli', BROIZER_WAKE: '' } });
     let out = '', err = '';
     h.stdout.on('data', (d) => (out += d));
     h.stderr.on('data', (d) => (err += d));

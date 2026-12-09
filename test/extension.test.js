@@ -1,0 +1,286 @@
+// The browser extension: its pure logic (extension/lib/logic.js), the daemon's
+// policy and routes for it, and the gates on the package (t.js copy, manifest).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { connectUnix } from '../src/rpc.js';
+import { authorize, actingOrigin, pairExtension, extensionToken, extensionIds, extensionIdOf, EXTENSION_ID, PAGE_HEADER } from '../src/core/policy.js';
+import { extensionPlan, EXTENSION_STEPS } from '../src/core/init.js';
+import { landingPage } from '../src/landing.js';
+import * as L from '../extension/lib/logic.js';
+import { ROOT, daemon, tmpDir, pinEvent, post, until } from './helpers.js';
+
+const EXT = `chrome-extension://${EXTENSION_ID}`;
+const SECRET = 'test-secret-123';
+const TOKEN = extensionToken(SECRET, EXTENSION_ID);
+
+// ------------------------------------------------------------- package gates
+test('extension/t.js is the page script, byte for byte (Chrome will not follow a symlink out of the extension)', () => {
+  const a = fs.readFileSync(path.join(ROOT, 'client', 't.js'));
+  const b = fs.readFileSync(path.join(ROOT, 'extension', 't.js'));
+  assert.ok(a.equals(b), 'extension/t.js differs from client/t.js: run `broizer extension` (or cp client/t.js extension/t.js)');
+});
+
+test('manifest: the fixed key gives the id the daemon pairs with; permissions stay narrow', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'extension', 'manifest.json'), 'utf8'));
+  const der = Buffer.from(m.key, 'base64');
+  const id = [...crypto.createHash('sha256').update(der).digest('hex').slice(0, 32)].map((h) => String.fromCharCode(97 + parseInt(h, 16))).join('');
+  assert.equal(id, EXTENSION_ID);
+  assert.equal(m.manifest_version, 3);
+  assert.deepEqual(m.permissions.sort(), ['activeTab', 'debugger', 'scripting', 'storage'], 'a new permission needs a reason in extension/background.js');
+  assert.deepEqual(m.host_permissions.sort(), ['http://127.0.0.1/*', 'http://localhost/*', 'https://localhost/*']);
+  assert.ok(!JSON.stringify(m).includes('<all_urls>'));
+  assert.equal(m.externally_connectable, undefined, 'no web page or other extension may message us');
+  for (const f of [m.background.service_worker, ...m.content_scripts.flatMap((c) => c.js), m.action.default_popup, m.options_ui.page, ...Object.values(m.icons), 't.js', 'page.js', 'lib/logic.js']) assert.ok(fs.existsSync(path.join(ROOT, 'extension', f)), f);
+});
+
+test('broizer extension: plan and steps', () => {
+  assert.deepEqual(extensionPlan({ dir: '/r/extension', stateDir: '/s', inSync: true, writable: false }), { dir: '/r/extension', copy: null, note: null });
+  assert.equal(extensionPlan({ dir: '/r/extension', stateDir: '/s', inSync: false, writable: true }).copy, 'here');
+  const ro = extensionPlan({ dir: '/nix/store/x/extension', stateDir: '/s', inSync: false, writable: false });
+  assert.deepEqual([ro.dir, ro.copy], ['/s/extension', 'state']);
+  const steps = EXTENSION_STEPS('/r/extension');
+  assert.equal(steps.length, 3);
+  assert.match(steps[1], /Load unpacked.*\/r\/extension/);
+});
+
+test('landing page offers the extension next to the bookmarklet', () => {
+  const page = landingPage({ base: 'http://127.0.0.1:7717', secret: 's', version: '1', projects: [], agents: [], pins: 0, sessions: [] });
+  assert.match(page, /Chrome extension/);
+  assert.match(page, /broizer extension/);
+  assert.match(page, /javascript:/);
+  assert.match(landingPage({ base: 'http://127.0.0.1:7717', secret: 's', version: '1', projects: [], agents: [], pins: 0, sessions: [], extension: true }), /connected/);
+});
+
+// -------------------------------------------------------------------- policy
+test('policy: the extension token works only from the extension (or a header-less GET of its worker)', () => {
+  const ids = extensionIds('');
+  assert.deepEqual(ids, [EXTENSION_ID]);
+  assert.deepEqual(extensionIds(`x, ${'b'.repeat(32)}`), [EXTENSION_ID, 'b'.repeat(32)], 'BROIZER_EXTENSION_IDS adds well-formed ids only');
+  assert.equal(extensionIdOf(EXT), EXTENSION_ID);
+  assert.equal(extensionIdOf('https://evil.test'), null);
+  const a = (origin, key) => authorize({ origin, key, secret: SECRET, extensions: ids });
+  assert.deepEqual(a(EXT, TOKEN), { ok: true, via: 'extension', ext: EXTENSION_ID });
+  assert.equal(a(undefined, TOKEN).via, 'extension');
+  assert.equal(a('https://evil.test', TOKEN).ok, false, 'a web page that somehow learnt the token gets nothing');
+  assert.equal(a('http://localhost:3000', TOKEN).ok, false, 'not even a localhost page');
+  assert.equal(a(`chrome-extension://${'c'.repeat(32)}`, TOKEN).ok, false, 'nor another extension');
+  assert.equal(a(`chrome-extension://${'c'.repeat(32)}`, undefined).ok, false, 'another extension without a key is like any foreign page');
+  assert.notEqual(extensionToken('other-secret', EXTENSION_ID), TOKEN, 'a new install key retires the token');
+  assert.equal(authorize({ origin: EXT, key: TOKEN, secret: SECRET }).ok, false, 'no allowed ids, no extension');
+});
+
+test('policy: pairing only for allowed extension ids; the page header only for the extension', () => {
+  assert.deepEqual(pairExtension({ origin: EXT }), { ok: true, id: EXTENSION_ID });
+  assert.equal(pairExtension({ origin: 'https://evil.test' }).ok, false);
+  assert.equal(pairExtension({ origin: undefined }).ok, false, 'a non-browser client must not get it by just asking');
+  assert.equal(pairExtension({ origin: `chrome-extension://${'d'.repeat(32)}` }).ok, false);
+  const ext = { ok: true, via: 'extension' };
+  assert.equal(actingOrigin({ auth: ext, origin: EXT, page: 'http://127.0.0.1:3000' }), 'http://localhost:3000');
+  assert.equal(actingOrigin({ auth: ext, origin: EXT, page: 'chrome://settings' }), null);
+  assert.equal(actingOrigin({ auth: ext, origin: EXT }), null);
+  for (const via of ['loopback', 'key', 'direct', 'session', 'ticket']) {
+    assert.equal(actingOrigin({ auth: { ok: true, via }, origin: 'https://evil.test', page: 'http://localhost:3000' }), 'https://evil.test', `${via}: the header is ignored`);
+  }
+});
+
+// -------------------------------------------------------------------- routes
+const ext = (headers = {}) => ({ origin: EXT, 'x-broizer-key': TOKEN, ...headers });
+
+test('HTTP /ext/pair: the extension gets its token; a web page gets nothing it could read', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const ok = await post(d.base, '/ext/pair', {}, { origin: EXT });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.token, TOKEN);
+  for (const origin of ['https://evil.test', 'http://localhost:3000', 'null', `chrome-extension://${'e'.repeat(32)}`]) {
+    const r = await fetch(d.base + '/ext/pair', { method: 'POST', headers: { origin } });
+    assert.equal(r.status, 403, origin);
+    assert.equal(r.headers.get('access-control-allow-origin'), null, `no CORS for ${origin}`);
+  }
+  assert.equal((await fetch(d.base + '/ext/pair', { method: 'POST' })).status, 403, 'no Origin: no token');
+  // A page cannot even send the page header cross-origin: the preflight does not allow it.
+  const pre = await fetch(d.base + '/pins', { method: 'OPTIONS', headers: { origin: 'https://evil.test', 'access-control-request-headers': PAGE_HEADER } });
+  assert.doesNotMatch(pre.headers.get('access-control-allow-headers') || '', new RegExp(PAGE_HEADER));
+});
+
+test('HTTP: the extension acts for the page Chrome names; nobody else can borrow that', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const shop = { [PAGE_HEADER]: 'http://localhost:3000' };
+  const { body } = await post(d.base, '/events', { events: [pinEvent({ comment: 'via the extension' })] }, ext(shop));
+  assert.equal(body.pins.length, 1);
+  const mine = await (await fetch(d.base + '/pins', { headers: { 'x-broizer-key': TOKEN, ...shop } })).json(); // a worker GET has no Origin
+  assert.equal(mine.pins[0].comment, 'via the extension');
+  assert.equal((await post(d.base, '/events', { events: [pinEvent()] }, ext())).status, 400, 'the extension must name its page');
+  // a keyed web page that adds the header still acts as itself
+  const evil = { origin: 'https://evil.test', 'x-broizer-key': SECRET, ...shop };
+  assert.equal((await (await fetch(d.base + '/pins', { headers: evil })).json()).pins.length, 0, 'install key + page header: its own origin only');
+  assert.equal((await post(d.base, `/pins/${body.pins[0].id}/resolve`, {}, evil)).status, 404);
+  // the extension routes refuse everyone else, also holders of the install key
+  for (const h of [{ origin: 'http://localhost:3000' }, { origin: 'https://evil.test', 'x-broizer-key': SECRET }, { 'x-broizer-key': SECRET }, { origin: 'https://evil.test', 'x-broizer-key': TOKEN }]) {
+    assert.equal((await fetch(d.base + '/ext/site', { headers: { ...h, ...shop } })).status, 403, JSON.stringify(h));
+  }
+  const site = await (await fetch(d.base + '/ext/site', { headers: { 'x-broizer-key': TOKEN, ...shop } })).json();
+  assert.equal(site.origin, 'http://localhost:3000');
+  assert.equal(site.project, null);
+  assert.equal(site.open, 1);
+});
+
+// The hub: one stream for all the extension's tabs.
+function hub(d) {
+  const got = [];
+  let id = null;
+  const req = http.get({ host: '127.0.0.1', port: d.port, path: '/ext/live', headers: { 'x-broizer-key': TOKEN } }, (res) => {
+    res.on('data', (c) => {
+      got.push(...L.sseFrames(String(c)).events.map((e) => JSON.parse(e)));
+      id = id || got.find((m) => m.type === 'hub')?.hub;
+    });
+  });
+  return { got, req, id: () => id };
+}
+
+test('HTTP /ext/live + /ext/watch: tabs share one stream; pins, agents and drive commands reach the right tab', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const a = await connectUnix(d.socket);
+  t.after(() => a.close());
+  await a.call('hello', { root: tmpDir('tt-ext'), agent: 'claude-code@shop', origins: ['http://localhost:3000'] });
+  const h = hub(d);
+  t.after(() => h.req.destroy());
+  await until(() => h.id());
+  const shop = { [PAGE_HEADER]: 'http://localhost:3000' };
+  const blog = { [PAGE_HEADER]: 'http://localhost:4000' };
+  assert.equal((await post(d.base, '/ext/watch', { hub: 'h_nope', tab: 't_shop1' }, ext(shop))).status, 404);
+  assert.equal((await post(d.base, '/ext/watch', { hub: h.id(), tab: 't_shop1' }, ext(shop))).status, 200);
+  assert.equal((await post(d.base, '/ext/watch', { hub: h.id(), tab: 't_blog1' }, ext(blog))).status, 200);
+  await until(() => h.got.some((m) => m.tab === 't_shop1' && m.msg.type === 'agents' && m.msg.agents.includes('claude-code@shop')));
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'shop only' })] }, ext(shop));
+  await until(() => h.got.some((m) => m.tab === 't_shop1' && m.msg.type === 'pin' && m.msg.pin.comment === 'shop only'));
+  assert.ok(!h.got.some((m) => m.tab === 't_blog1' && m.msg.type === 'pin'), 'pins go to their origin\'s tabs only');
+  // a tab id another origin registered cannot be watched (and so not driven)
+  assert.equal((await post(d.base, '/tabs/t_shop1', { url: 'http://localhost:3000/', control: true }, ext(shop))).status, 200);
+  assert.equal((await post(d.base, '/ext/watch', { hub: h.id(), tab: 't_shop1' }, ext(blog))).status, 409);
+  assert.equal(d.tabs.get('t_shop1').extension, true);
+  const tabs = await a.call('tabs.list', {});
+  assert.equal(tabs.tabs.find((x) => x.id === 't_shop1').extension, true, 'agents see that this tab has real input');
+  // drive: the command arrives on the hub for that tab; a screenshot comes back as an image
+  const res = a.call('browser', { tab: 't_shop1', action: 'screenshot' });
+  const cmd = await until(() => h.got.find((m) => m.tab === 't_shop1' && m.msg.type === 'cmd'));
+  const png = Buffer.alloc(700 * 1024, 7).toString('base64'); // bigger than the 512 KB event limit
+  assert.equal((await post(d.base, `/cmd/${cmd.msg.id}`, { ok: true, result: { text: 'shot' } }, ext(blog))).status, 404, 'only the tab\'s origin answers');
+  const big = await fetch(d.base + `/cmd/${cmd.msg.id}`, { method: 'POST', headers: { origin: 'http://localhost:3000' }, body: JSON.stringify({ ok: true, result: { image: png } }) }).catch(() => ({ status: 413 }));
+  assert.equal(big.status, 413, 'the big body is for the extension only; a page keeps the 512 KB limit');
+  assert.equal((await post(d.base, `/cmd/${cmd.msg.id}`, { ok: true, result: { text: '### Screenshot', image: png } }, ext(shop))).status, 200);
+  const r = await res;
+  assert.equal(r.text, '### Screenshot');
+  assert.equal(r.image.length, png.length);
+  // unwatch
+  await post(d.base, '/ext/watch', { hub: h.id(), tab: 't_shop1', on: false }, ext(shop));
+  await assert.rejects(a.call('browser', { tab: 't_shop1', action: 'snapshot' }), /not connected/);
+});
+
+test('HTTP: a /live stream that names another origin\'s tab gets none of its commands', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const a = await connectUnix(d.socket);
+  t.after(() => a.close());
+  await a.call('hello', { root: tmpDir('tt-p2') });
+  const got = { own: '', other: '' };
+  const listen = (origin, k) => http.get({ host: '127.0.0.1', port: d.port, path: '/live?tab=t_victim1', headers: { origin } }, (res) => res.on('data', (c) => (got[k] += c)));
+  const r1 = listen('http://localhost:3000', 'own');
+  const r2 = listen('http://localhost:4000', 'other');
+  t.after(() => { r1.destroy(); r2.destroy(); });
+  await until(() => got.own && got.other);
+  await post(d.base, '/tabs/t_victim1', { url: 'http://localhost:3000/', control: true }, { origin: 'http://localhost:3000' });
+  const res = a.call('browser', { tab: 't_victim1', action: 'fill', args: { ref: 'e1', text: 'secret' } });
+  const id = await until(() => /"type":"cmd","id":"(c_[a-z0-9]+)"/.exec(got.own)?.[1]);
+  assert.doesNotMatch(got.other, /"type":"cmd"/);
+  await post(d.base, `/cmd/${id}`, { ok: true, result: 'ok' }, { origin: 'http://localhost:3000' });
+  await res;
+});
+
+// --------------------------------------------------------------- pure logic
+test('logic: when broizer starts by itself', () => {
+  const base = 'http://127.0.0.1:7717';
+  const s = (o) => L.autoStart({ base, ...o });
+  assert.deepEqual(s({ url: 'http://localhost:5173/', routed: true }), { start: true, why: 'routed' });
+  assert.deepEqual(s({ url: 'http://localhost:5173/', routed: false }), { start: false, why: 'not-routed' }, 'a localhost page no project claims: only when asked');
+  assert.deepEqual(s({ url: 'http://localhost:5173/', routed: null }), { start: false, why: 'not-routed' }, 'daemon down: nothing to route to');
+  assert.deepEqual(s({ url: 'http://localhost:5173/', routed: true, pref: 'off' }), { start: false, why: 'off' });
+  assert.deepEqual(s({ url: 'https://example.com/', pref: 'on' }), { start: true, why: 'always' });
+  assert.deepEqual(s({ url: 'https://example.com/', pref: 'off', forced: true }), { start: true, why: 'forced' }, 'the toolbar button always works');
+  assert.equal(s({ url: 'http://localhost:7717/', forced: true }).why, 'daemon-page');
+  assert.equal(s({ url: 'http://127.0.0.1:7717/view#t=x', routed: true }).why, 'daemon-page');
+  assert.equal(s({ url: 'chrome://extensions', forced: true }).why, 'not-web');
+  assert.equal(s({ url: 'https://chromewebstore.google.com/detail/x', forced: true }).why, 'not-web');
+});
+
+test('logic: the site switch', () => {
+  assert.equal(L.siteAuto({ routed: true }), true);
+  assert.equal(L.siteAuto({ routed: true, pref: 'off' }), false);
+  assert.equal(L.siteAuto({ routed: false, pref: 'on' }), true);
+  assert.equal(L.nextPref({ on: false, routed: true }), 'off');
+  assert.equal(L.nextPref({ on: true, routed: true }), undefined, 'back to automatic');
+  assert.equal(L.nextPref({ on: true, routed: false }), 'on');
+  assert.equal(L.nextPref({ on: false, routed: false }), undefined);
+  assert.equal(L.originPattern('https://staging.shop.test/'), 'https://staging.shop.test/*');
+  assert.equal(L.originPattern('http://localhost:5173/x'), 'http://localhost:5173/*');
+});
+
+test('logic: a content script reaches only the routes t.js uses', () => {
+  for (const [m, p] of [['POST', '/events'], ['GET', '/pins'], ['POST', '/pins/p_abc123/reply'], ['POST', '/tabs/t_lx9a1b2c3'], ['POST', '/cmd/c_x1']]) assert.ok(L.pageRouteAllowed(m, p), p);
+  for (const [m, p] of [['POST', '/ext/pair'], ['GET', '/ext/live'], ['POST', '/ext/watch'], ['POST', '/ticket'], ['GET', '/live'], ['POST', '/sessions/shop/stop'], ['GET', '/'], ['POST', '/pins/p_1/delete'], ['GET', '/events'], ['POST', '/events/../ext/pair']]) assert.ok(!L.pageRouteAllowed(m, p), p);
+});
+
+test('logic: badge counts open comments on this page', () => {
+  const pins = [
+    { id: 'a', status: 'pending', page_key: 'http://localhost:3000/' },
+    { id: 'b', status: 'claimed', page_key: 'http://localhost:3000/' },
+    { id: 'c', status: 'resolved', page_key: 'http://localhost:3000/' },
+    { id: 'd', status: 'pending', page_key: 'http://localhost:3000/other' },
+  ];
+  assert.equal(L.openCount(pins, 'http://127.0.0.1:3000/?q=1#x'), 2);
+  assert.deepEqual(L.badge({ count: 2 }), { text: '2', color: '#7c5cff', title: 'broizer: 2 open comments on this page' });
+  assert.equal(L.badge({ count: 0, control: true }).text, '•');
+  assert.equal(L.badge({ count: 120 }).text, '99+');
+  assert.equal(L.badge({ count: 3, down: true }).text, '!');
+});
+
+test('logic: server-sent events from a fetch body', () => {
+  const a = L.sseFrames('data: {"a":1}\n\n: ping\n\ndata: {"b"');
+  assert.deepEqual(a.events, ['{"a":1}']);
+  const b = L.sseFrames(a.rest + ':2}\r\n\r\n');
+  assert.deepEqual(b.events, ['{"b":2}']);
+  assert.equal(b.rest, '');
+});
+
+test('logic: keys and typing as CDP input events', () => {
+  const enter = L.keyEvents('Enter');
+  assert.deepEqual(enter.map((e) => [e.type, e.key, e.windowsVirtualKeyCode, e.text]), [['keyDown', 'Enter', 13, '\r'], ['keyUp', 'Enter', 13, undefined]]);
+  const ca = L.keyEvents('Control+A');
+  assert.deepEqual(ca.map((e) => [e.type, e.key, e.modifiers]), [['rawKeyDown', 'Control', 2], ['rawKeyDown', 'a', 2], ['keyUp', 'a', 2], ['keyUp', 'Control', 0]]);
+  assert.equal(ca[1].text, undefined, 'a shortcut types nothing');
+  const sa = L.keyEvents('Shift+a');
+  assert.equal(sa[1].text, 'A');
+  assert.equal(L.keyEvents('Esc')[0].key, 'Escape');
+  assert.equal(L.keyEvents('ArrowDown')[0].windowsVirtualKeyCode, 40);
+  assert.throws(() => L.keyEvents('Hyper'), /unknown key/);
+  assert.throws(() => L.keyEvents('a+b'), /not a modifier/);
+  assert.throws(() => L.keyEvents(''), /press needs a key/);
+  const typed = L.typeEvents('Hi!\n');
+  assert.deepEqual(typed.filter((e) => e.type === 'keyDown').map((e) => e.text), ['H', 'i', '!', '\r']);
+  assert.equal(typed.find((e) => e.key === 'H').code, 'KeyH');
+  assert.deepEqual(L.clickEvents(10, 20).map((e) => e.type), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+});
+
+test('logic: eval keeps the live-tab contract (expression or function, awaited, JSON)', async () => {
+  const run = (code) => new Function('return ' + L.evalExpression(code))();
+  assert.equal(await run('1 + 1'), '2');
+  assert.equal(await run('() => ({ a: [1] })'), '{\n  "a": [\n    1\n  ]\n}');
+  assert.equal(await run('async () => "x"'), '"x"');
+  assert.equal(await run('Promise.resolve(3) // a trailing comment'), '3');
+});

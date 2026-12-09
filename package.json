@@ -4,15 +4,20 @@
   "description": "Comment on any web page like in Figma; your coding agents get it pushed over MCP and can drive the browser. One always-on local daemon, a dependency-free page script, a stdio MCP shim per agent.",
   "type": "module",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/licht1stein/broizer.git" },
   "bin": {
     "broizer": "src/cli.js"
   },
   "files": [
     "client/",
+    "extension/",
     "src/",
     "plugin/",
     ".claude-plugin/",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20"
@@ -20,7 +25,8 @@
   "scripts": {
     "start": "node src/cli.js daemon",
     "test": "node --test test/*.test.js",
-    "smoke": "node test/smoke/e2e.mjs",
+    "smoke": "node test/smoke/e2e.mjs && node test/smoke/extension.mjs",
+    "smoke:extension": "node test/smoke/extension.mjs",
     "demo": "node examples/serve.mjs"
   },
   "dependencies": {

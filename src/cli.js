@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as P from './paths.js';
-import { planInit } from './core/init.js';
+import { planInit, initCommand } from './core/init.js';
 import { wakeMode, stableNode } from './core/agents.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -31,13 +31,20 @@ const HELP = `
   ${bold('Setup')}
     broizer install [--browser]   run the daemon as a login service (systemd / launchd);
                                    --browser also sets up Playwright for browser control
-    broizer init                  in a project: write .mcp.json + Claude Code hooks
+    broizer init [--bare]         in a project: write .mcp.json + Claude Code hooks;
+                                   --bare writes plain \`broizer\` (Nix, forwarded commands;
+                                   automatic when installed from the Nix store)
     broizer status                daemon, agents, tabs, browser sessions
-    broizer stop                  stop the running daemon (a service restarts it)
+    broizer stop [--purge]        stop the running daemon (a service restarts it);
+                                   --purge also deletes its state dir (install key,
+                                   pins, projects): the bake-stop step for VM images
 
   ${bold('Use')}
     broizer bookmarklet           print the bookmarklet (works on any website)
     broizer snippet               print the <script> tag for your app
+    broizer extension             where the Chrome extension is and how to load it
+    broizer view [--session NAME] print the URL that shows an agent's browser live
+    broizer share [--app PORT]    tunnel this daemon to another machine (tailcat); share --help
 
   ${bold('Plumbing')}
     broizer daemon                run the daemon in the foreground
@@ -142,8 +149,8 @@ function writeJson(file, obj) {
   fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
 }
 
-export function initProject(root, { hooks = true, origins = [], useGlobal = onPath('broizer') } = {}) {
-  const cmd = useGlobal ? ['broizer'] : [NODE.node, CLI];
+export function initProject(root, { hooks = true, origins = [], bare = false, cli = CLI, useGlobal = onPath('broizer') } = {}) {
+  const { cmd, why } = initCommand({ bare, cli, node: NODE.node, onPath: useGlobal });
   const readText = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
   const existing = { mcp: readJson(path.join(root, '.mcp.json')), settings: readJson(path.join(root, '.claude', 'settings.local.json')), config: readJson(path.join(root, '.broizer.json')), gitignore: readText('.gitignore') };
   const plan = planInit({ existing, cmd, hooks, origins });
@@ -152,18 +159,20 @@ export function initProject(root, { hooks = true, origins = [], useGlobal = onPa
     if (w.json) writeJson(file, w.json);
     else fs.writeFileSync(file, w.text);
   }
-  return { written: plan.map((w) => w.file), cmd };
+  return { written: plan.map((w) => w.file), cmd, why };
 }
 
 function cmdInit(args) {
   const noHooks = !!flag(args, '--no-hooks');
+  const bare = !!flag(args, '--bare');
   const origins = [];
   let o;
   while ((o = flag(args, '--origin'))) origins.push(o);
   const root = P.projectRoot();
-  const { written, cmd } = initProject(root, { hooks: !noHooks, origins });
+  const { written, cmd, why } = initProject(root, { hooks: !noHooks, origins, bare });
   head(tilde(root));
   for (const w of written) row(green('✓'), w);
+  row('command', `${cmd.join(' ')} ${dim('(' + why + ')')}`);
   say('');
   say(`  ${bold('Claude Code')}  starts ${dim('broizer mcp')} on its own from .mcp.json (approve it once).`);
   if (!noHooks) say(`  ${dim('             hooks: SessionStart/Stop wake an idle session on new comments; UserPromptSubmit adds open ones to context.')}`);
@@ -279,9 +288,62 @@ async function cmdStatus() {
   say('');
   for (const a of i.agents) row(green('●') + ' agent', `${bold(a.agent)} ${dim(tilde(a.project))}`);
   for (const t of i.tabs) row((t.control ? yellow('◉') : '○') + ' tab', `${t.title || t.url} ${dim(t.id)}${t.control ? yellow('  agents may drive') : ''}`);
-  for (const s of i.sessions) row(violet('▶') + ' browser', `${bold(s.name)} ${dim(s.headless ? 'headless' : 'headed')} ${s.paused ? yellow('stopped by human') : ''} ${dim(s.tabs.map((t) => t.url).join(', '))}`);
+  for (const s of i.sessions) row(violet('▶') + ' browser', `${bold(s.name)} ${dim(s.headless ? 'headless' : 'headed')} ${s.paused ? yellow('stopped by human') : ''} ${dim(s.tabs.map((t) => t.url).join(', '))}${s.view ? dim(`  watch: ${s.view}`) : ''}${s.live_view ? `\n      ${dim('live view:')} ${s.live_view}` : ''}`);
   if (!i.agents.length && !i.tabs.length && !i.sessions.length) say(`  ${dim('No agents or tabs connected yet.')}`);
   say('');
+}
+
+// The viewer URL for an agent's browser session. The token rides in the URL
+// fragment; print the URL on stdout only (pipe it, open it, don't log it).
+async function cmdView(args) {
+  const session = flag(args, '--session');
+  const { connectDaemon } = await import('./mcp.js');
+  let d;
+  try { d = await connectDaemon({ autostart: false }); } catch {
+    say(`  ${red('●')} broizer is not running, so no agent browser is open. ${dim('broizer status')}`);
+    process.exitCode = 1;
+    return;
+  }
+  const r = await d.call('view.open', { session: typeof session === 'string' ? session : undefined });
+  d.close();
+  if (r.url) {
+    say(`  ${violet('▶')} ${bold(r.session)}  open this in your browser ${dim('(the link holds a key to this session: watch and type; keep it to yourself)')}`);
+    console.log(r.url);
+    return;
+  }
+  say(`  ${yellow('●')} ${r.error}`);
+  for (const s of r.sessions) say(`    ${violet('▶')} ${bold(s.name)} ${dim(s.url || '')}${s.paused ? yellow('  stopped by human') : ''}${s.crashed ? yellow('  browser closed') : ''}  ${dim('broizer view --session ' + s.name)}`);
+  process.exitCode = 1;
+}
+
+// `broizer extension`: the unpacked extension's directory (stdout, so
+// $(broizer extension) works) and the three steps to load it (stderr).
+async function cmdExtension() {
+  const { extensionPlan, EXTENSION_STEPS } = await import('./core/init.js');
+  const { EXTENSION_ID } = await import('./core/policy.js');
+  const dir = path.join(ROOT, 'extension');
+  const read = (f) => { try { return fs.readFileSync(f); } catch { return null; } };
+  const page = read(path.join(ROOT, 'client', 't.js'));
+  const copy = read(path.join(dir, 't.js'));
+  let writable = false;
+  try { fs.accessSync(dir, fs.constants.W_OK); writable = true; } catch {}
+  const plan = extensionPlan({ dir, stateDir: P.stateDir(), inSync: !!copy && copy.equals(page), writable });
+  if (plan.copy === 'here') fs.writeFileSync(path.join(dir, 't.js'), page);
+  if (plan.copy === 'state') {
+    // file by file, so the copy is ours to replace next time (not read-only like the store)
+    fs.rmSync(plan.dir, { recursive: true, force: true });
+    const copyTree = (from, to) => {
+      fs.mkdirSync(to, { recursive: true });
+      for (const e of fs.readdirSync(from, { withFileTypes: true })) (e.isDirectory() ? copyTree : (a, b) => fs.writeFileSync(b, fs.readFileSync(a)))(path.join(from, e.name), path.join(to, e.name));
+    };
+    copyTree(dir, plan.dir);
+    fs.writeFileSync(path.join(plan.dir, 't.js'), page);
+  }
+  head('Chrome extension');
+  if (plan.note) say(`  ${yellow('●')} ${plan.note}`);
+  EXTENSION_STEPS(bold(plan.dir)).forEach((s, i) => say(`  ${violet(String(i + 1))}  ${s}`));
+  say(`\n  ${dim(`It pairs with the daemon by itself (extension id ${EXTENSION_ID}); no key to copy. Daemon on another port than ${P.port()}? Set it in the extension's options.`)}\n`);
+  console.log(plan.dir);
 }
 
 async function info() {
@@ -295,16 +357,45 @@ async function info() {
 // --------------------------------------------------------------------- main
 
 // Stop the running daemon (from daemon.json); a service manager may restart it.
-async function cmdStop() {
+// -> true when no daemon is left running.
+async function stopDaemon({ force = false } = {}) {
   let pid;
   try { pid = JSON.parse(fs.readFileSync(path.join(P.stateDir(), 'daemon.json'), 'utf8')).pid; } catch {}
-  if (!pid) return say(`  ${dim('broizer is not running')}`);
-  try { process.kill(pid, 'SIGTERM'); } catch { return say(`  ${dim('broizer is not running')}`); }
-  for (let i = 0; i < 80; i++) {
-    try { process.kill(pid, 0); } catch { return say(`  ${green('●')} stopped broizer (pid ${pid})`); }
-    await new Promise((r) => setTimeout(r, 100));
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  if (!pid || !alive()) { say(`  ${dim('broizer is not running')}`); return true; }
+  process.kill(pid, 'SIGTERM');
+  for (let i = 0; i < 80 && alive(); i++) await new Promise((r) => setTimeout(r, 100));
+  // --purge must not leave a daemon that would rewrite the state it deletes.
+  if (alive() && force) {
+    try { process.kill(pid, 'SIGKILL'); } catch {}
+    for (let i = 0; i < 20 && alive(); i++) await new Promise((r) => setTimeout(r, 100));
   }
-  say(`  ${yellow('●')} broizer (pid ${pid}) is still shutting down`);
+  if (alive()) { say(`  ${yellow('●')} broizer (pid ${pid}) is still shutting down`); return false; }
+  say(`  ${green('●')} stopped broizer (pid ${pid})`);
+  return true;
+}
+
+// `broizer stop --purge`: stop, then delete all daemon state, for a VM image bake
+// step (design 3.4: clones of one checkpoint must not share the install key,
+// pins or projects). Run from scripts: never prompts; exits 1 if it cannot.
+async function cmdStop(args) {
+  const purge = !!flag(args, '--purge');
+  if (!purge) { await stopDaemon(); return; }
+  const { purgePlan } = await import('./core/config.js');
+  const plan = purgePlan({ stateDir: P.stateDir(), socket: P.socketPath(), home: os.homedir() });
+  if (plan.refuse) throw new Error(plan.refuse);
+  // A login service would start the daemon again and recreate the state.
+  const service = [UNIT, PLIST].find((f) => fs.existsSync(f));
+  if (service) throw new Error(`a login service is installed (${tilde(service)}) and would restart the daemon; run \`broizer uninstall\` first`);
+  // Listed before the stop: a clean shutdown removes daemon.json and the socket itself.
+  const listing = (f) => { try { return fs.statSync(f).isDirectory() ? fs.readdirSync(f).sort() : []; } catch { return null; } };
+  const before = plan.remove.map((target) => [target, listing(target)]);
+  if (!(await stopDaemon({ force: true }))) throw new Error('the daemon did not stop; nothing was deleted');
+  for (const [target, entries] of before) {
+    fs.rmSync(target, { recursive: true, force: true });
+    if (entries === null) say(`  ${dim('·')} ${target} ${dim('(absent)')}`);
+    else say(`  ${green('✓')} removed ${target}${entries.length ? dim('  (' + entries.join(', ') + ')') : ''}`);
+  }
 }
 
 const args = process.argv.slice(2);
@@ -320,7 +411,9 @@ try {
   else if (cmd === 'install') await cmdInstall(args);
   else if (cmd === 'uninstall') cmdUninstall();
   else if (cmd === 'status') await cmdStatus();
-  else if (cmd === 'stop') await cmdStop();
+  else if (cmd === 'view') await cmdView(args);
+  else if (cmd === 'stop') await cmdStop(args);
+  else if (cmd === 'share') process.exitCode = await (await import('./share.js')).cmdShare(args, { say, bold, dim, red, yellow, green });
   else if (cmd === 'bookmarklet') {
     const { bookmarklet } = await import('./landing.js');
     const i = await info();
@@ -328,7 +421,8 @@ try {
   } else if (cmd === 'snippet') {
     const i = await info();
     console.log(`<script src="${i.base}/t.js" data-broizer></script>`);
-  } else if (cmd === 'version' || cmd === '--version' || cmd === '-v') console.log(VERSION);
+  } else if (cmd === 'extension') await cmdExtension();
+  else if (cmd === 'version' || cmd === '--version' || cmd === '-v') console.log(VERSION);
   else { say(HELP); if (!['help', '--help', '-h'].includes(cmd)) process.exitCode = 2; }
 } catch (e) {
   say(`  ${red('✗')} ${e.message}`);

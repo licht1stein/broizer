@@ -14,16 +14,21 @@ import { fileURLToPath } from 'node:url';
 import { openStore, newId } from './store.js';
 import * as Pins from './core/pins.js';
 import { routeOrigin, registerProject, normalizeOrigin, isLoopbackOrigin, portOf, pageKey } from './core/routing.js';
-import { UNTRUSTED_NOTICE, KEY_HEADER, hostAllowed, authorize, corsHeaders, tabClaimAllowed, uniqueName, safeEqual } from './core/policy.js';
+import { UNTRUSTED_NOTICE, KEY_HEADER, hostAllowed, authorize, authorizeView, viewerOrigin, corsHeaders, tabClaimAllowed, uniqueName, safeEqual } from './core/policy.js';
+import { PAGE_HEADER, extensionIds, extensionToken, pairExtension, actingOrigin } from './core/policy.js';
+import { inputBatch, toCdp } from './core/cast.js';
 import { isAlarming } from './core/telemetry.js';
 import { cwdForPort, cachedCwdForPort } from './sys/ports.js';
 import { Browsers } from './browser/session.js';
+import { Views } from './browser/cast.js';
+import { browserConfig } from './core/config.js';
 import { listenUnix } from './rpc.js';
 import * as P from './paths.js';
 import { landingPage } from './landing.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CLIENT_PATH = path.join(HERE, '..', 'client', 't.js');
+export const VIEW_PATH = path.join(HERE, '..', 'client', 'view.html');
 export const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version;
 const MAX_BODY = 512 * 1024;
 
@@ -31,13 +36,13 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-function readBody(req) {
+function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let n = 0;
     req.on('data', (c) => {
       n += c.length;
-      if (n > MAX_BODY) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
+      if (n > max) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -74,7 +79,9 @@ export async function startDaemon(opts = {}) {
   const cwdFor = cachedCwdForPort(opts.cwdForPort || cwdForPort, { now });
   const agents = new Set(); // agent connections (role mcp)
   const tabs = new Map(); // tab id -> { id, origin, url, title, project, control, session }
-  const sse = new Set(); // { res, origin, tab }
+  const sse = new Set(); // { origin, tab, send(msg), end() }: a page's /live stream, or a tab watched through the extension's hub
+  const hubs = new Map(); // extension hub id -> { res, clients: Set } (one stream for all the extension's tabs)
+  const extIds = opts.extensionIds || extensionIds(process.env.BROIZER_EXTENSION_IDS);
   const cmds = new Map(); // live-tab command id -> { resolve, reject, timer, origin }
   const waiters = new Map(); // hook session id -> { project, resolve }
   const woken = new Map(); // hook session id -> Pins.wakeMark (what it has heard)
@@ -87,25 +94,24 @@ export async function startDaemon(opts = {}) {
     initScript,
     ownBase: () => baseUrl,
     pinsFor: (url) => store.list({ status: 'open', pageKey: pageKey(url), limit: 1000 }),
-    onState: () => broadcastAgents(),
+    onState: () => { broadcastAgents(); views.syncAll(); },
     allowRunCode: opts.allowRunCode ?? process.env.BROIZER_ALLOW_RUN_CODE === '1',
     launch: opts.launch,
   });
+  // broizer view: live picture + input for a session, behind its own token.
+  const views = new Views(browsers, { log, cdpFor: opts.cdpFor });
 
   // ------------------------------------------------- effects (pushes)
   const agentNames = (project) => [...agents].filter((c) => c.meta && (!project || c.meta.project === project)).map((c) => c.meta.agent);
   const toAgents = (project, event, data) => { for (const c of agents) if (c.meta && (!project || c.meta.project === project)) c.push(event, data); };
   const toPages = (origin, msg) => {
-    const line = `data: ${JSON.stringify(msg)}\n\n`;
-    for (const s of sse) if (!origin || s.origin === origin) s.res.write(line);
+    for (const s of sse) if (!origin || s.origin === origin) s.send(msg);
   };
+  const agentsMsg = (tab, origin) => ({ type: 'agents', agents: [...new Set(agentNames(tabs.get(tab)?.project || route(origin)))] });
   function broadcastAgents() {
-    for (const s of sse) {
-      const t = tabs.get(s.tab);
-      const project = t?.project || route(s.origin);
-      s.res.write(`data: ${JSON.stringify({ type: 'agents', agents: [...new Set(agentNames(project))] })}\n\n`);
-    }
+    for (const s of sse) s.send(agentsMsg(s.tab, s.origin));
   }
+  const sseClient = (res, origin, tab) => ({ origin, tab, send: (msg) => res.write(`data: ${JSON.stringify(msg)}\n\n`), end: () => res.end() });
   // What a waiting hook session has not heard yet: new comments and the human's
   // replies/reopens on threads it knows (the answer to the agent's question).
   const unseen = (sid, project) => Pins.wakeItems(store.state, woken.get(sid), project, now());
@@ -139,7 +145,7 @@ export async function startDaemon(opts = {}) {
   // `open` routes skip the origin check (static and status endpoints).
   const ROUTES = [
     ['GET', /^\/$/, ({ res, cors }) => {
-      const b = landingPage({ base: baseUrl, secret, version: VERSION, projects, agents: [...agents].filter((c) => c.meta).map((c) => c.meta), pins: store.list({ status: 'open' }).length, sessions: browsers.list() });
+      const b = landingPage({ base: baseUrl, secret, version: VERSION, projects, agents: [...agents].filter((c) => c.meta).map((c) => c.meta), pins: store.list({ status: 'open' }).length, sessions: browsers.list(), extension: hubs.size > 0 });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' });
       res.end(b);
     }, { open: true }],
@@ -178,9 +184,11 @@ export async function startDaemon(opts = {}) {
         log(`tab ${t.id} (${t.url}) ${t.control ? 'lets agents drive' : 'stopped agent control'}`);
       }
       t.project = sessionProject(t.session) || route(origin);
+      t.extension = auth.via === 'extension'; // real input and screenshots when the human lets agents drive
       tabs.set(id, t);
       send(res, 200, { ok: true, control: !!t.control, agents: agentNames(t.project) }, cors);
     }],
+    // (a screenshot from the extension comes back here: a bigger body than events, for the extension only)
     ['POST', /^\/cmd\/(c_[a-z0-9]+)$/, ({ res, body, origin, cors }, [, id]) => {
       const c = cmds.get(id);
       if (!c || c.origin !== origin) return send(res, 404, { error: 'no such command' }, cors);
@@ -188,7 +196,7 @@ export async function startDaemon(opts = {}) {
       clearTimeout(c.timer);
       body?.ok ? c.resolve(body.result) : c.reject(new Error(body?.error || 'command failed in the page'));
       send(res, 200, { ok: true }, cors);
-    }],
+    }, { maxBody: 16 * 1024 * 1024 }],
     ['POST', /^\/sessions\/([A-Za-z0-9_.-]+)\/(stop|resume)$/, ({ res, origin, auth, cors }, [, name, verb]) => {
       // Only the session's own pages carry its token.
       if (auth.session !== name) return send(res, 403, { error: 'only pages of that browser session can stop it' }, cors);
@@ -201,14 +209,88 @@ export async function startDaemon(opts = {}) {
       const tab = url.searchParams.get('tab') || '';
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', ...corsHeaders(cors) });
       res.write(': broizer\n\n');
-      const client = { res, origin, tab };
+      const client = sseClient(res, origin, tab);
       sse.add(client);
       const project = tabs.get(tab)?.project || sessionProject(auth.session) || route(origin);
-      res.write(`data: ${JSON.stringify({ type: 'agents', agents: [...new Set(agentNames(project))] })}\n\n`);
+      client.send({ type: 'agents', agents: [...new Set(agentNames(project))] });
       const ping = setInterval(() => res.write(': ping\n\n'), 20000);
       req.on('close', () => { clearInterval(ping); sse.delete(client); });
     }, { ticket: true }],
+
+    // The browser extension (extension/). Pairing: an allowed extension id
+    // (the browser sets its Origin) gets its token; nothing else does, and
+    // there are no CORS headers, so no web page can read the answer.
+    ['POST', /^\/ext\/pair$/, ({ req, res }) => {
+      const p = pairExtension({ origin: req.headers.origin, allowed: extIds });
+      if (!p.ok) return send(res, 403, { error: p.reason });
+      log(`browser extension ${p.id} paired`);
+      send(res, 200, { token: extensionToken(secret, p.id), version: VERSION, base: baseUrl });
+    }, { open: true }],
+    // One stream for all the extension's tabs (an MV3 worker would otherwise
+    // hold one connection per tab, and Chrome allows 6 per host): every
+    // message names its tab. Tabs join with /ext/watch.
+    ['GET', /^\/ext\/live$/, ({ req, res }) => {
+      const id = newId('h');
+      const hub = { res, clients: new Set() };
+      hubs.set(id, hub);
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+      res.write(`data: ${JSON.stringify({ type: 'hub', hub: id, version: VERSION })}\n\n`);
+      const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+      req.on('close', () => { clearInterval(ping); for (const c of hub.clients) sse.delete(c); hubs.delete(id); });
+    }, { ext: 'hub' }],
+    ['POST', /^\/ext\/watch$/, ({ res, body, origin }) => {
+      const hub = hubs.get(String(body?.hub || ''));
+      const tab = String(body?.tab || '');
+      if (!hub) return send(res, 404, { error: 'no such hub (reconnect /ext/live)' });
+      if (!/^[A-Za-z0-9_:-]{4,80}$/.test(tab) || !tabClaimAllowed(tabs.get(tab), origin)) return send(res, 409, { error: 'tab id belongs to another origin' });
+      for (const c of hub.clients) if (c.tab === tab) { hub.clients.delete(c); sse.delete(c); }
+      if (body?.on === false) return send(res, 200, { ok: true });
+      const c = { origin, tab, send: (msg) => hub.res.write(`data: ${JSON.stringify({ tab, msg })}\n\n`) };
+      hub.clients.add(c);
+      sse.add(c);
+      c.send(agentsMsg(tab, origin));
+      send(res, 200, { ok: true });
+    }],
+    // What the toolbar shows for a page: does the daemon route it to a project, who listens.
+    ['GET', /^\/ext\/site$/, ({ res, origin }) => {
+      const root = route(origin);
+      send(res, 200, { origin, project: root ? projects.find((p) => p.root === root)?.name || path.basename(root) : null, agents: [...new Set(agentNames(root))], open: store.list({ status: 'open', origin, limit: 1000 }).length, version: VERSION, base: baseUrl });
+    }, { ext: true }],
+
+    // broizer view. The page is static and holds no secret: the view token
+    // comes in the URL fragment (never sent to a server, never in a log) and
+    // goes out in the key header. These routes take nothing but that token.
+    ['GET', /^\/view$/, ({ res }) => {
+      const b = fs.readFileSync(VIEW_PATH);
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-length': b.length, 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+      res.end(b);
+    }, { open: true }],
+    ['POST', /^\/view\/ticket$/, ({ res, view }) => send(res, 200, { session: view.session, ticket: makeTicket(secret, { k: 'view', s: view.session, h: views.tokenHash(view.session), x: now() + 60000 }) }), { view: true }],
+    ['GET', /^\/view\/live$/, ({ req, res, view }) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      const detach = views.watch(view.session, res);
+      const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+      req.on('close', () => { clearInterval(ping); detach(); });
+    }, { view: 'ticket' }],
+    ['POST', /^\/view\/input$/, async ({ res, body, view }) => {
+      let events;
+      try { events = inputBatch(body); events.forEach((e) => toCdp(e)); } catch (e) { return send(res, 400, { error: e.message }); }
+      try { send(res, 200, await views.input(view.session, events, { viewerMac: !!body?.mac })); } catch (e) { send(res, 409, { error: String(e.message || e).split('\n')[0] }); }
+    }, { view: true }],
   ];
+
+  // Who may use a /view route: the view token in the header (ticket for the
+  // event stream, which EventSource opens without headers).
+  function viewAuth(req, url, flags, body) {
+    if (flags.view !== 'ticket') return authorizeView({ origin: req.headers.origin, host: req.headers.host, key: req.headers[KEY_HEADER], tokens: views.tokens(), wanted: body?.session ? String(body.session) : undefined });
+    if (!viewerOrigin(req.headers.origin, req.headers.host)) return { ok: false, reason: 'the viewer only works from its own page' };
+    const t = readTicket(secret, url.searchParams.get('ticket'));
+    if (!t || t.k !== 'view' || !(t.x > now())) return { ok: false, reason: 'bad or expired ticket' };
+    const h = views.tokenHash(t.s);
+    if (!h || !safeEqual(h, t.h)) return { ok: false, reason: `session ${t.s} is not open any more` };
+    return { ok: true, session: t.s };
+  }
 
   async function onHttp(req, res) {
     const url = new URL(req.url, 'http://x');
@@ -220,15 +302,24 @@ export async function startDaemon(opts = {}) {
     if (!hit) return send(res, 404, { error: 'not found' }, rawOrigin);
     const [, , handler, flags = {}] = hit;
     if (flags.open) return handler({ req, res, url, cors: rawOrigin }, m);
-    const body = req.method === 'POST' ? await readBody(req) : null;
+    // A bigger body only from the extension (screenshots), checked before it is read.
+    const big = flags.maxBody && extIds.some((id) => safeEqual(req.headers[KEY_HEADER], extensionToken(secret, id)));
+    const body = req.method === 'POST' ? await readBody(req, big ? flags.maxBody : MAX_BODY) : null;
+    if (flags.view) {
+      const v = viewAuth(req, url, flags, body);
+      if (!v.ok) return send(res, 403, { error: v.reason });
+      return handler({ req, res, url, body, view: v }, m);
+    }
     let key = req.headers[KEY_HEADER] || '';
-    let auth = authorize({ origin: rawOrigin, key, secret, sessions: browsers.tokens() });
+    let auth = authorize({ origin: rawOrigin, key, secret, sessions: browsers.tokens(), extensions: extIds });
     if (flags.ticket && url.searchParams.get('ticket')) {
       const t = readTicket(secret, url.searchParams.get('ticket'));
       auth = t && t.o === normalizeOrigin(rawOrigin || '') && t.t === url.searchParams.get('tab') ? { ok: true, via: 'ticket', session: t.s } : { ok: false, reason: 'bad ticket' };
     }
     if (!auth.ok) return send(res, 403, { error: `origin not allowed (${auth.reason}; use the bookmarklet from ${baseUrl})` }, rawOrigin);
-    const origin = normalizeOrigin(rawOrigin || body?.origin || '') || null;
+    if (flags.ext && auth.via !== 'extension') return send(res, 403, { error: 'only the broizer browser extension may use this' }, rawOrigin);
+    const origin = actingOrigin({ auth, origin: rawOrigin, page: req.headers[PAGE_HEADER], bodyOrigin: body?.origin });
+    if (auth.via === 'extension' && !origin && flags.ext !== 'hub') return send(res, 400, { error: `the extension must name the page (${PAGE_HEADER})` });
     return handler({ req, res, url, body, origin, cors: rawOrigin, auth, project: auth.session ? sessionProject(auth.session) : undefined }, m);
   }
 
@@ -241,7 +332,8 @@ export async function startDaemon(opts = {}) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { cmds.delete(id); reject(new Error(`tab ${tabId} did not answer "${action}" within 15 s`)); }, 15000);
       cmds.set(id, { resolve, reject, timer, origin: t.origin });
-      for (const s of sse) if (s.tab === tabId) s.res.write(`data: ${JSON.stringify({ type: 'cmd', id, action, args, agent })}\n\n`);
+      // Only to streams of the tab's own origin: a stream that names another origin's tab id gets nothing.
+      for (const s of sse) if (s.tab === tabId && s.origin === t.origin) s.send({ type: 'cmd', id, action, args, agent });
     });
   }
 
@@ -260,6 +352,7 @@ export async function startDaemon(opts = {}) {
       const role = p.role || 'mcp';
       const wanted = p.agent || `agent@${proj.name}`;
       conn.meta = { id: newId('a'), project: root, name: proj.name, agent: role === 'mcp' ? uniqueName(agentNames(), wanted) : wanted, client: p.client || null, since: iso(), role };
+      conn.browser = browserConfig(p.browser ?? cfg.browser);   // the project's browser provider (.broizer.json)
       if (role === 'mcp') {
         agents.add(conn);
         conn.once('close', () => { agents.delete(conn); broadcastAgents(); });
@@ -291,18 +384,32 @@ export async function startDaemon(opts = {}) {
     'tabs.list': (p, conn) => {
       const project = conn.meta?.project || null;
       return {
-        tabs: [...tabs.values()].filter((t) => hasSse(t.id) && (p.all || t.project === project || !t.project)).map(({ id, url, title, control, session }) => ({ id, url, title, control: !!control, session })),
-        sessions: browsers.list().filter((s) => p.all || s.project === project),
+        tabs: [...tabs.values()].filter((t) => hasSse(t.id) && (p.all || t.project === project || !t.project)).map(({ id, url, title, control, session, extension }) => ({ id, url, title, control: !!control, session, ...(extension ? { extension: true } : {}) })),
+        // A provider's live view link carries its token: agents learn that one
+        // exists, the human reads the link from `broizer status` (design 7.2).
+        sessions: browsers.list().filter((s) => p.all || s.project === project).map((s) => (s.live_view ? { ...s, live_view: 'shown to the human by `broizer status`' } : s)),
       };
     },
     async browser(p, conn) {
       const me = conn.meta || {};
       if (p.tab) {
         const result = await liveCmd(p.tab, p.action, p.args || {}, me.agent);
+        if (result?.image) return { text: String(result.text || ''), image: String(result.image) }; // a screenshot (extension)
         return { text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) };
       }
       const name = String(p.session || me.name || 'default').replace(/[^A-Za-z0-9_.-]/g, '-');
-      return browsers.act(name, p.action, p.args || {}, { project: me.project || null, agent: me.agent });
+      return browsers.act(name, p.action, p.args || {}, { project: me.project || null, agent: me.agent, browser: conn.browser });
+    },
+    // `broizer view`: the human's CLI asks for a session's viewer URL. Not a
+    // tool, and refused on agent and hook connections: a view token lets its
+    // holder watch and type into the session, so it goes to the human only.
+    'view.open'(p, conn) {
+      if (conn.meta && conn.meta.role !== 'cli') throw new Error('viewer URLs are for the human: run `broizer view` in a terminal');
+      const sessions = browsers.list().map(({ name, project, paused, crashed, agent, tabs: t }) => ({ name, project, paused, crashed, agent, url: t.find((x) => x.current)?.url || '' }));
+      const name = p.session ? String(p.session) : sessions.length === 1 ? sessions[0].name : null;
+      const token = name && views.token(name);
+      if (!token) return { sessions, error: p.session ? `no open browser session named ${p.session}` : sessions.length ? 'several sessions are open; pick one with --session' : 'no browser session is open (an agent opens one with its first browser goto)' };
+      return { session: name, url: `${baseUrl}/view#s=${encodeURIComponent(name)}&t=${token}`, sessions };
     },
     'hook.wait'(p, conn) {
       // One waiter per hook session id; a newer one supersedes the older.
@@ -356,12 +463,14 @@ export async function startDaemon(opts = {}) {
   fs.writeFileSync(infoPath, JSON.stringify(info, null, 2), { mode: 0o600 });
 
   return {
-    ...info, store, browsers, tabs, secret,
+    ...info, store, browsers, views, tabs, secret,
     get projects() { return projects; },
     route,
     async close() {
-      for (const s of sse) s.res.end();
+      for (const s of sse) s.end?.();
+      for (const h of hubs.values()) h.res.end();
       for (const c of agents) c.socket.destroy();
+      views.closeAll();
       await browsers.closeAll();
       await new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); });
       unix.destroyAll();

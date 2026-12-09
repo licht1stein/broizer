@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "broizer",
+  "short_name": "broizer",
+  "version": "0.3.0",
+  "description": "Comment on any page like in Figma; your coding agents get it pushed (through the local broizer daemon) and can drive the tab when you allow it.",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmlZRrOpOQq3bOnUBkaSKBe97As18XGFMdnwT/X1eUZ2NoNB0pdFTpcU/XkPVZc4mxVICLMgMknwOfZu1vN26RuicruYnrmf3cKZ+PRXI6m8vnvpM6oQJ0G0CHpHwe31OsUqDP7Zba0wP+qsBfnZOFb1iYKV9p13OfFXuFAmMgsOHxapB7BFN0guzSAmmmnNoNDVX6JGXerno9F6Xa/73gbM0LFv+kQbvMQ261WoYqLoVjlcqXmEX0yQI5F+CD77+39URD0gncgUHIpSkBSAPUYLNE8LcdT36yFgwt75+Y/Hz29+IzxJCXcpFXRjDpDft3p5xKGK1oynsIy/Nz93QDQIDAQAB",
+  "permissions": ["activeTab", "scripting", "storage", "debugger"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "https://localhost/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost/*", "https://localhost/*", "http://127.0.0.1/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "broizer",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
+  "commands": {
+    "start": {
+      "suggested_key": { "default": "Alt+Shift+B" },
+      "description": "Show broizer on this page (press again: comment mode)"
+    }
+  },
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}
