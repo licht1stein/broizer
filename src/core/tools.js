@@ -135,8 +135,9 @@ export const TOOLS = [
   {
     name: 'browser',
     description:
-      'Drive a browser. Default: a Playwright session for this project (the first goto opens it; headed when a display exists; the human can comment on it and press Stop). ' +
-      'Pass `tab` (from tabs) to act in the human\'s own tab when they switched on "Let agents drive". ' +
+      'Drive a browser. goto uses the human\'s own tab when the page is already open there with "Let agents drive" on (the result says so, and later actions stay there); ' +
+      'otherwise a Playwright session for this project (headed when a display exists; the human can comment on it and press Stop). ' +
+      'Pass `tab` (from tabs) to pick one of the human\'s tabs, `session` to force Playwright. ' +
       'Every page-changing action waits for the page to settle and returns the page: a compact snapshot with refs (big pages are trimmed; collapsed parts show [+N lines] — expand with snapshot ref=…, search with grep=…), ' +
       'or only the changes since your last look, plus new errors, dialogs, new tabs and the human\'s comments. ' +
       'Target elements by ref (from a snapshot) or directly by text / role+name / label / placeholder / selector, so you rarely need a snapshot first. ' +

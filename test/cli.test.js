@@ -157,3 +157,36 @@ test('Claude Code plugin files are valid and match what init writes', () => {
   const local = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf8')).hooks;
   assert.deepEqual(hooks, local);
 });
+
+test('Pi: init writes the extension; it hands a new comment to the session (idle: at once, busy: as a follow-up)', async (t) => {
+  const root = project(tmpDir('tt-pi'), 'shop', { origins: ['http://localhost:3000'] });
+  const d = await daemon();
+  t.after(() => d.close());
+  const { written } = initProject(root, { useGlobal: false, pi: true });
+  assert.ok(written.includes('.pi/mcp.json') && written.includes('.pi/extensions/broizer.js'));
+  const file = path.join(root, 'broizer-ext.mjs');
+  fs.copyFileSync(path.join(root, '.pi', 'extensions', 'broizer.js'), file);
+  const saved = { ...process.env };
+  Object.assign(process.env, { BROIZER_HOME: d.home, BROIZER_PORT: String(d.port), CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' });
+  t.after(() => { for (const k of ['BROIZER_HOME', 'BROIZER_PORT', 'CLAUDE_CODE_ENTRYPOINT']) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]); });
+
+  const handlers = {};
+  const sent = [];
+  let idle = true;
+  const pi = { on: (e, f) => (handlers[e] = f), sendUserMessage: (text, opts) => sent.push({ text, opts }) };
+  (await import(file)).default(pi);
+  await handlers.session_start({ reason: 'startup' }, { cwd: root, isIdle: () => idle });
+  t.after(() => handlers.session_shutdown({}));
+  await sleep(600);
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'Search should span full width' })] }, { origin: 'http://localhost:3000' });
+  await until(() => sent.length === 1, 8000);
+  assert.match(sent[0].text, /Search should span full width/);
+  assert.equal(sent[0].opts, undefined, 'idle: a plain user message starts a turn');
+  idle = false;
+  await sleep(600);
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'Simplify the horizontal scroll' })] }, { origin: 'http://localhost:3000' });
+  await until(() => sent.length === 2, 8000);
+  assert.match(sent[1].text, /horizontal scroll/);
+  assert.doesNotMatch(sent[1].text, /full width/, 'each comment is delivered once');
+  assert.deepEqual(sent[1].opts, { deliverAs: 'followUp' });
+});

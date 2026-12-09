@@ -178,3 +178,44 @@ test('socket: comments left before a project is known are adopted when its agent
   assert.equal((await a.call('info', {})).inbox, 0);
   await until(() => fs.existsSync(path.join(shop, '.feedback', 'PENDING.md')));
 });
+
+test('socket: goto for a page the human has open in a tab they let agents drive works in that tab, and stays there', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const a = await connectUnix(d.socket);
+  t.after(() => a.close());
+  await a.call('hello', { root: tmpDir('tt-p') });
+  const got = [];
+  const req = http.get({ host: '127.0.0.1', port: d.port, path: '/live?tab=t_mine1', headers: LOCAL }, (res) => res.on('data', (c) => got.push(String(c))));
+  t.after(() => req.destroy());
+  await until(() => got.length);
+  await post(d.base, '/tabs/t_mine1', { url: 'http://localhost:3000/seminars', control: true }, LOCAL);
+  const cmds = () => [...got.join('').matchAll(/"type":"cmd","id":"(c_[a-z0-9]+)","action":"([a-z_]+)"/g)].map((m) => ({ id: m[1], action: m[2] }));
+  const answer = async (n, result) => { const c = await until(() => cmds()[n]); await post(d.base, `/cmd/${c.id}`, { ok: true, result }, LOCAL); return c; };
+
+  const same = a.call('browser', { action: 'goto', args: { url: 'http://127.0.0.1:3000/seminars' } });
+  assert.equal((await answer(0, '- heading "Seminars" [ref=e1]')).action, 'snapshot', 'already on that page: look, do not reload');
+  const r = await same;
+  assert.match(r.text, /human's own tab t_mine1/);
+  assert.match(r.text, /ref=e1/);
+
+  const click = a.call('browser', { action: 'click', args: { ref: 'e1' } });
+  assert.equal((await answer(1, 'clicked')).action, 'click', 'the next action without a tab goes to the same tab');
+  assert.equal((await click).text, 'clicked');
+
+  const other = a.call('browser', { action: 'goto', args: { url: 'http://localhost:3000/other' } });
+  assert.equal((await answer(2, 'navigating')).action, 'goto', 'another page of the site: navigate the tab');
+  await other;
+});
+
+test('socket: inbox comments on a localhost page are adopted by the project that serves it', async (t) => {
+  const shop = project(tmpDir('tt-adopt2'), 'shop');
+  const d = await daemon({ cwdForPort: (port) => (port === 3000 ? shop : null) });
+  t.after(() => d.close());
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'before the agent' })] }, LOCAL);
+  const a = await connectUnix(d.socket);
+  t.after(() => a.close());
+  const h = await a.call('hello', { root: shop, agent: 'pi@shop' });
+  assert.equal(h.open, 1);
+  assert.equal((await a.call('pins.list', { status: 'pending', scope: 'project' })).pins[0].project, shop);
+});

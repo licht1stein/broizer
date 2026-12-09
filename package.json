@@ -12,6 +12,7 @@
   "files": [
     "client/",
     "extension/",
+    "pi/",
     "src/",
     "plugin/",
     ".claude-plugin/",

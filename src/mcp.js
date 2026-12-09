@@ -82,7 +82,7 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
         'broizer relays comments a human leaves on web pages (Figma-style pins anchored to elements) and lets you drive a browser. ' +
         'New comments arrive by themselves as <channel source="broizer" ...> events, as resource updates on broizer://pins/pending, or via hooks; you can also call list_pending or watch. ' +
         'Workflow: claim (returns the full item), fix, then resolve with a one-line note; reply to ask the human something (they see it live). ' +
-        'The browser tool drives a Playwright browser (or, with `tab`, the human\'s own tab when allowed). Target elements by text/role/label directly or by ref; every action returns the settled page (compact snapshot or just the changes). ' +
+        'The browser tool works in the human\'s own tab when the page is open there and they allow it, else in a Playwright browser. Target elements by text/role/label directly or by ref; every action returns the settled page (compact snapshot or just the changes). ' +
         UNTRUSTED,
     }
   );

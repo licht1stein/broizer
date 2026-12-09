@@ -31,7 +31,8 @@ const HELP = `
   ${bold('Setup')}
     broizer install [--browser]   run the daemon as a login service (systemd / launchd);
                                    --browser also sets up Playwright for browser control
-    broizer init [--bare]         in a project: write .mcp.json + Claude Code hooks;
+    broizer init [--bare] [--pi]  in a project: write .mcp.json + Claude Code hooks
+                                   (and .pi/mcp.json + a Pi extension when Pi is in use);
                                    --bare writes plain \`broizer\` (Nix, forwarded commands;
                                    automatic when installed from the Nix store)
     broizer status                daemon, agents, tabs, browser sessions
@@ -149,15 +150,18 @@ function writeJson(file, obj) {
   fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
 }
 
-export function initProject(root, { hooks = true, origins = [], bare = false, cli = CLI, useGlobal = onPath('broizer') } = {}) {
+// Is the Pi coding agent in use here? (a .pi directory in the project, or Pi's own in the home directory)
+const usesPi = (root) => fs.existsSync(path.join(root, '.pi')) || fs.existsSync(path.join(os.homedir(), '.pi', 'agent'));
+
+export function initProject(root, { hooks = true, origins = [], bare = false, cli = CLI, useGlobal = onPath('broizer'), pi = usesPi(root) } = {}) {
   const { cmd, why } = initCommand({ bare, cli, node: NODE.node, onPath: useGlobal });
   const readText = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
-  const existing = { mcp: readJson(path.join(root, '.mcp.json')), settings: readJson(path.join(root, '.claude', 'settings.local.json')), config: readJson(path.join(root, '.broizer.json')), gitignore: readText('.gitignore') };
-  const plan = planInit({ existing, cmd, hooks, origins });
+  const existing = { mcp: readJson(path.join(root, '.mcp.json')), settings: readJson(path.join(root, '.claude', 'settings.local.json')), config: readJson(path.join(root, '.broizer.json')), gitignore: readText('.gitignore'), piMcp: readJson(path.join(root, '.pi', 'mcp.json')) };
+  const plan = planInit({ existing, cmd, hooks, origins, pi: pi ? fs.readFileSync(path.join(HERE, '..', 'pi', 'broizer.js'), 'utf8') : null });
   for (const w of plan) {
     const file = path.join(root, w.file);
     if (w.json) writeJson(file, w.json);
-    else fs.writeFileSync(file, w.text);
+    else { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, w.text); }
   }
   return { written: plan.map((w) => w.file), cmd, why };
 }
@@ -169,7 +173,8 @@ function cmdInit(args) {
   let o;
   while ((o = flag(args, '--origin'))) origins.push(o);
   const root = P.projectRoot();
-  const { written, cmd, why } = initProject(root, { hooks: !noHooks, origins, bare });
+  const pi = flag(args, '--pi') ? true : undefined;
+  const { written, cmd, why } = initProject(root, { hooks: !noHooks, origins, bare, ...(pi ? { pi } : {}) });
   head(tilde(root));
   for (const w of written) row(green('✓'), w);
   row('command', `${cmd.join(' ')} ${dim('(' + why + ')')}`);
@@ -177,6 +182,8 @@ function cmdInit(args) {
   say(`  ${bold('Claude Code')}  starts ${dim('broizer mcp')} on its own from .mcp.json (approve it once).`);
   if (!noHooks) say(`  ${dim('             hooks: SessionStart/Stop wake an idle session on new comments; UserPromptSubmit adds open ones to context.')}`);
   say(`  ${dim('             real push into a busy session (channels, research preview):')}\n  ${dim('             claude --dangerously-load-development-channels server:broizer')}`);
+  if (written.includes('.pi/mcp.json')) say(`  ${bold('Pi')}           reads .pi/mcp.json once the project is trusted${written.includes('.pi/extensions/broizer.js') ? `; .pi/extensions/broizer.js brings new comments into the session by themselves ${dim('(/reload in a running session)')}` : ''}.`);
+  else say(`  ${bold('Pi')}           ${dim('run')} broizer init --pi ${dim('for .pi/mcp.json and an extension that brings comments into the session')}`);
   say(`  ${bold('Codex')}        ~/.codex/config.toml ${dim('(approve: browser/claim/resolve are not read-only, so `codex exec` would refuse them)')}\n  ${dim(`             [mcp_servers.broizer]\n               command = ${JSON.stringify(cmd[0])}\n               args = ${JSON.stringify([...cmd.slice(1), 'mcp'])}\n               default_tools_approval_mode = "approve"`)}`);
   say(`  ${bold('opencode')}     opencode mcp add broizer -- ${[...cmd, 'mcp'].join(' ')}`);
   say(`  ${bold('Cursor')}       .cursor/mcp.json\n  ${dim(`             {"mcpServers":{"broizer":{"command":${JSON.stringify(cmd[0])},"args":${JSON.stringify([...cmd.slice(1), 'mcp'])}}}}`)}`);

@@ -1,6 +1,8 @@
 // What `broizer init` writes, computed from what is already there. Pure:
-//   planInit({ existing, cmd, hooks, origins }) -> [{ file, json? , text? }]
-// existing: { mcp, settings, config, gitignore } (parsed JSON / text or null)
+//   planInit({ existing, cmd, hooks, origins, pi }) -> [{ file, json? , text? }]
+// existing: { mcp, settings, config, gitignore, piMcp } (parsed JSON / text or null)
+// pi: the text of pi/broizer.js when the Pi coding agent is in use (it reads
+// .pi/mcp.json, and shows the model no MCP notifications: the extension pushes).
 
 // The command init writes into .mcp.json and the hooks. Pure:
 //   initCommand({ bare, cli, node, onPath }) -> { cmd, why }
@@ -24,7 +26,9 @@ export function initCommand({ bare = false, cli, node, onPath = false }) {
 
 const isOurs = (h) => /\bhook (wake|prompt)\b/.test(String(h.command || ''));
 
-export function planInit({ existing = {}, cmd, hooks = true, origins = [] }) {
+export const PI_COMMAND_LINE = /^const BROIZER = .*$/m;
+
+export function planInit({ existing = {}, cmd, hooks = true, origins = [], pi = null }) {
   const out = [];
   const mcp = { ...(existing.mcp || {}) };
   mcp.mcpServers = { ...(mcp.mcpServers || {}), broizer: { command: cmd[0], args: [...cmd.slice(1), 'mcp'] } };
@@ -41,6 +45,13 @@ export function planInit({ existing = {}, cmd, hooks = true, origins = [] }) {
     put('UserPromptSubmit', { hooks: [{ type: 'command', command: hookCmd('prompt'), timeout: 5 }] });
     s.hooks = all;
     out.push({ file: '.claude/settings.local.json', json: s });
+  }
+
+  if (pi) {
+    const m = { ...(existing.piMcp || {}) };
+    m.mcpServers = { ...(m.mcpServers || {}), broizer: { command: cmd[0], args: [...cmd.slice(1), 'mcp'] } };
+    out.push({ file: '.pi/mcp.json', json: m });
+    if (hooks) out.push({ file: '.pi/extensions/broizer.js', text: pi.replace(PI_COMMAND_LINE, () => `const BROIZER = ${JSON.stringify(cmd)};`) });
   }
 
   if (origins.length) {

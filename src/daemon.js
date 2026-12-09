@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, newId } from './store.js';
 import * as Pins from './core/pins.js';
-import { routeOrigin, registerProject, normalizeOrigin, isLoopbackOrigin, portOf, pageKey } from './core/routing.js';
+import { routeOrigin, registerProject, normalizeOrigin, isLoopbackOrigin, portOf, pageKey, humanTabFor } from './core/routing.js';
 import { UNTRUSTED_NOTICE, KEY_HEADER, hostAllowed, authorize, authorizeView, viewerOrigin, corsHeaders, tabClaimAllowed, uniqueName, safeEqual } from './core/policy.js';
 import { PAGE_HEADER, extensionIds, extensionToken, pairExtension, actingOrigin } from './core/policy.js';
 import { inputBatch, toCdp } from './core/cast.js';
@@ -347,7 +347,9 @@ export async function startDaemon(opts = {}) {
       try { fs.writeFileSync(projectsFile, JSON.stringify(projects, null, 2)); } catch {}
       const proj = projects.find((x) => x.root === root);
       // Comments left on this project's origins before it was known sit in the inbox.
-      const adopted = store.dispatch({ type: 'adopt', project: root, origins: proj.origins });
+      // ...and so do comments on a localhost page served from inside it.
+      const served = store.list({ status: 'open', scope: 'inbox', limit: 1000 }).map((x) => x.origin).filter((o) => o && route(o) === root);
+      const adopted = store.dispatch({ type: 'adopt', project: root, origins: [...new Set([...proj.origins, ...served])] });
       if (adopted.events.length) { log(`${proj.name}: adopted ${adopted.events.length} comment(s) from the inbox`); execute(adopted.effects); }
       const role = p.role || 'mcp';
       const wanted = p.agent || `agent@${proj.name}`;
@@ -392,13 +394,36 @@ export async function startDaemon(opts = {}) {
     },
     async browser(p, conn) {
       const me = conn.meta || {};
-      if (p.tab) {
-        const result = await liveCmd(p.tab, p.action, p.args || {}, me.agent);
+      const args = p.args || {};
+      const inTab = async (tab, action, a) => {
+        const result = await liveCmd(tab, action, a, me.agent);
         if (result?.image) return { text: String(result.text || ''), image: String(result.image) }; // a screenshot (extension)
         return { text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) };
+      };
+      if (p.tab) return inTab(p.tab, p.action, args);
+      // No tab and no session named: a page the human already has open in their
+      // own tab is the one they mean. With "Let agents drive" on, work there (and
+      // stay there for the following actions); otherwise say so and use Playwright.
+      let note = '';
+      if (!p.session) {
+        if (p.action === 'goto') {
+          const mine = [...tabs.values()].filter((t) => hasSse(t.id) && !t.session && (t.project === me.project || !t.project));
+          const hit = humanTabFor(mine, args.url);
+          conn.tab = hit?.control ? hit.tab : null;
+          if (hit?.control) {
+            const r = await inTab(hit.tab, hit.same ? 'snapshot' : 'goto', hit.same ? {} : args);
+            return { ...r, text: `Using the human's own tab ${hit.tab}${hit.same ? ', already on this page' : ''} (they let agents drive it); your next actions go there too. Pass \`session\` to use a separate Playwright browser instead.\n${r.text}` };
+          }
+          if (hit) note = `Note: the human has this ${hit.same ? 'page' : 'site'} open in their own tab ${hit.tab} with agent control off, so this is a separate Playwright browser: it does not share their login or page state. To work in their tab, ask them to switch on "Let agents drive" in the broizer toolbar, then pass tab="${hit.tab}".\n`;
+        } else if (conn.tab) {
+          if (hasSse(conn.tab) && tabs.get(conn.tab)?.control) return inTab(conn.tab, p.action, args);
+          note = `Note: the human's tab ${conn.tab} is ${hasSse(conn.tab) ? 'no longer open to agents' : 'gone'}; this ran in the Playwright session instead.\n`;
+          conn.tab = null;
+        }
       }
       const name = String(p.session || me.name || 'default').replace(/[^A-Za-z0-9_.-]/g, '-');
-      return browsers.act(name, p.action, p.args || {}, { project: me.project || null, agent: me.agent, browser: conn.browser });
+      const r = await browsers.act(name, p.action, args, { project: me.project || null, agent: me.agent, browser: conn.browser });
+      return note ? { ...r, text: note + (r.text || '') } : r;
     },
     // `broizer view`: the human's CLI asks for a session's viewer URL. Not a
     // tool, and refused on agent and hook connections: a view token lets its

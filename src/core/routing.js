@@ -57,3 +57,18 @@ export function registerProject(projects, { root, name, origins = [], strictOrig
   const next = { root, name: name || path.basename(root), origins: norm.length ? norm : prev?.origins || [], strictOrigins: !!strictOrigins, seen_at: at };
   return [...projects.filter((p) => p.root !== root), next];
 }
+
+// An agent asked to open `url` without naming a tab or a session: is the page
+// already open in one of the human's own tabs? Pure.
+//   tabs: [{ id, url, control }] (connected tabs the agent may see)
+//   -> { tab, same, control } | null
+// The tab showing that very page wins over one on the same site; among equals,
+// one the human lets agents drive wins.
+export function humanTabFor(tabs, url) {
+  const key = pageKey(url);
+  const origin = normalizeOrigin(url);
+  if (!origin) return null;
+  const rank = (t) => (pageKey(t.url) === key ? 2 : 0) + (t.control ? 1 : 0);
+  const best = tabs.filter((t) => normalizeOrigin(t.url) === origin).sort((a, b) => rank(b) - rank(a))[0];
+  return best ? { tab: best.id, same: pageKey(best.url) === key, control: !!best.control } : null;
+}

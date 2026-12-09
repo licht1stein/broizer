@@ -172,7 +172,8 @@ In order:
    registered project its working directory is in (Linux `/proc`, macOS `lsof`).
    So `npm run dev` inside `~/code/shop` just works.
 3. Otherwise the **inbox**: every agent sees it; the first to claim it adopts it
-   into its project.
+   into its project. Comments left before a project's agent first connected
+   move to that project when it does.
 
 Pages opened by an agent's Playwright session always belong to that agent's
 project.
@@ -217,6 +218,16 @@ notifications can call the `watch` tool (blocks until the next comment), and
 
 The plugin brings the MCP server and the same hooks to every project (it
 still needs the `broizer` command on your PATH).
+
+### Pi
+
+`broizer init` also writes `.pi/mcp.json` and `.pi/extensions/broizer.js` when
+Pi is in use (a `.pi` directory in the project or `~/.pi/agent`; `--pi` forces
+it). Pi logs MCP notifications instead of showing them to the model, so the
+extension does the pushing: it waits on the daemon and hands each new comment
+or reply to the session as a user message, at once when the agent is idle and
+after its current work otherwise. Pi loads both files once the project is
+trusted; run `/reload` in a session that is already open.
 
 ### Codex, Cursor and others
 
@@ -280,7 +291,12 @@ One `browser` tool with an `action`: `goto`, `back`, `reload`, `snapshot`,
 `tabs`, `tab_new`, `tab_select`, `tab_close`, `resize`, `close` (and
 `run_code`, off unless `BROIZER_ALLOW_RUN_CODE=1`).
 
-- **Playwright session** (default): headed when there is a display, one per
+- **Which browser**: `goto` for a page you already have open in your own tab
+  with **Let agents drive** on works in that tab, and so do the actions after
+  it (the agent is told). If the switch is off the agent gets a separate
+  Playwright browser and a note that your tab exists. `session: "name"`
+  forces Playwright, `tab: "<id>"` picks a tab.
+- **Playwright session**: headed when there is a display, one per
   project, opened implicitly by `goto` (`headless: true` to force). Every
   page-changing action waits for the page to settle (load + a short DOM-quiet
   window) and returns the page: a compact ARIA snapshot with `[ref=eN]`

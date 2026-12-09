@@ -1,6 +1,7 @@
 // Pure core: routing, policy, config, init plan, action args, tools, telemetry.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey } from '../src/core/routing.js';
 import { authorize, uniqueName, tabClaimAllowed, hostAllowed, corsHeaders } from '../src/core/policy.js';
 import { resolvePaths, findProjectRoot, projectConfig, chromeArgs, purgePlan } from '../src/core/config.js';
@@ -251,4 +252,28 @@ test('tools: a batch is one notification listing every comment, each with its id
   for (const k of Object.keys(c.meta)) assert.match(k, /^[A-Za-z0-9_]+$/);
   assert.match(notificationsFor('pin.batch', { batch: 'b_abc123', pins: [mk(1, null)] })[0].params.content, /inbox/);
   assert.match(pinRow(pins[1]), /\[2 of 3 sent together\]/);
+});
+
+test('humanTabFor: the human\'s tab on that page, then on that site; one agents may drive wins among equals', async () => {
+  const { humanTabFor } = await import('../src/core/routing.js');
+  const tabs = [
+    { id: 'a', url: 'http://localhost:2718/', control: true },
+    { id: 'b', url: 'http://127.0.0.1:2718/seminars?q=1', control: false },
+    { id: 'c', url: 'https://example.com/', control: true },
+  ];
+  assert.deepEqual(humanTabFor(tabs, 'http://localhost:2718/seminars'), { tab: 'b', same: true, control: false }, 'same page (loopback names are one host, query ignored)');
+  assert.deepEqual(humanTabFor(tabs, 'http://localhost:2718/other'), { tab: 'a', same: false, control: true }, 'same site: the one agents may drive');
+  assert.equal(humanTabFor(tabs, 'http://localhost:3000/'), null);
+  assert.equal(humanTabFor(tabs, 'about:blank'), null);
+});
+
+test('planInit for Pi: .pi/mcp.json and the push extension with the command filled in', () => {
+  const src = fs.readFileSync(new URL('../pi/broizer.js', import.meta.url), 'utf8');
+  const cmd = ['/usr/bin/node', '/opt/my broizer/src/cli.js'];
+  const plan = planInit({ existing: { piMcp: { mcpServers: { other: { command: 'x' } } } }, cmd, pi: src });
+  const by = Object.fromEntries(plan.map((w) => [w.file, w]));
+  assert.deepEqual(by['.pi/mcp.json'].json.mcpServers, { other: { command: 'x' }, broizer: { command: cmd[0], args: [cmd[1], 'mcp'] } });
+  assert.match(by['.pi/extensions/broizer.js'].text, /^const BROIZER = \["\/usr\/bin\/node","\/opt\/my broizer\/src\/cli\.js"\];$/m);
+  assert.ok(!planInit({ existing: {}, cmd, pi: src, hooks: false }).some((w) => w.file.includes('extensions')), '--no-hooks: no extension');
+  assert.ok(!planInit({ existing: {}, cmd }).some((w) => w.file.startsWith('.pi')), 'not without Pi');
 });

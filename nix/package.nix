@@ -25,6 +25,7 @@ buildNpmPackage {
       ../src
       ../client
       ../extension
+      ../pi
       ../plugin
       ../.claude-plugin
     ];
