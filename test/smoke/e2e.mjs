@@ -191,6 +191,97 @@ async function main() {
   assert.equal((await ui('drafts()')).length, 0, 'confirmed discard removes them');
   assert.equal(channelPushes(), pushesBefore, 'nothing was sent');
 
+  // locked target: once a click opens the comment box, moving the mouse must not
+  // re-target the outline, and the draft marker and box stay put
+  {
+    const outline = async () => {
+      const d = await page.send('DOM.getDocument', { depth: -1, pierce: true });
+      const find = (n) => {
+        const i = n.attributes ? n.attributes.indexOf('class') : -1;
+        if (i >= 0 && n.attributes[i + 1].split(' ').includes('hover-box')) return n;
+        for (const c of [...(n.children || []), ...(n.shadowRoots || [])]) { const f = find(c); if (f) return f; }
+        return null;
+      };
+      const h = find(d.root);
+      const a = (await page.send('DOM.getAttributes', { nodeId: h.nodeId })).attributes;
+      const st = a[a.indexOf('style') + 1] || '';
+      const shown = !/display:\s*none/.test(st);
+      if (!shown) return null;
+      const m = (await page.send('DOM.getBoxModel', { nodeId: h.nodeId })).model.border;
+      return [m[0], m[1], m[2] - m[0], m[5] - m[1]].map(Math.round);
+    };
+    const box = async (sel) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; })()`);
+    const move = async (x, y) => { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(150); };
+    const near = (a, b, what) => assert.ok(a && b && a.every((v, i) => Math.abs(v - b[i]) <= 1), `${what}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+    const save = await box('[data-testid=save]');
+    const others = [await box('h1'), await box('h2'), await box('[data-testid=cancel]')];
+    await page.key('c', 'KeyC', 67, 0, 'c');
+    await move(save.cx, save.cy);
+    near(await outline(), [save.l, save.t, save.w, save.h], 'hover outlines the element under the pointer');
+    await page.click(save.cx, save.cy);
+    await sleep(200);
+    await sleep(500); // let the draft marker's drop-in animation (0.38 s, a scale) finish before measuring it
+    const locked = await outline();
+    near(locked, [save.l, save.t, save.w, save.h], 'after the click the outline is on the clicked element');
+    const bubble0 = await rect('bubble'), d10 = await rect('draft1');
+    assert.ok(bubble0 && d10, 'the comment box and the draft marker are open');
+    for (const o of [...others, { cx: 30, cy: 780 }, { cx: 1200, cy: 60 }]) {
+      await move(o.cx, o.cy);
+      near(await outline(), locked, 'moving the mouse does not move the outline off the clicked element');
+      const b = await rect('bubble'), m = await rect('draft1');
+      near([b.x, b.y, b.width, b.height], [bubble0.x, bubble0.y, bubble0.width, bubble0.height], 'the comment box stays put');
+      near([m.x, m.y], [d10.x, d10.y], 'the draft marker stays put');
+    }
+    // across broizer's own UI (the top-right cluster) and the comment box itself
+    for (const n of ['cluster', 'bubble']) {
+      const r = await rect(n);
+      await move(r.cx, r.cy);
+      near(await outline(), locked, `the outline stays on the clicked element while the pointer is over the ${n}`);
+      const b = await rect('bubble');
+      near([b.x, b.y, b.width, b.height], [bubble0.x, bubble0.y, bubble0.width, bubble0.height], `the comment box stays put over the ${n}`);
+    }
+    // a click elsewhere on the page does not re-target the open draft either
+    await page.click(others[2].cx, others[2].cy);
+    await sleep(150);
+    assert.equal((await ui('drafts()')).length, 1, 'a click while the comment box is open adds no new draft');
+    near(await outline(), locked, 'a click elsewhere does not move the outline');
+    const b1 = await rect('bubble');
+    near([b1.x, b1.y], [bubble0.x, bubble0.y], 'a click elsewhere does not move the comment box');
+    // scroll: the outline, marker and box follow the element
+    await page.evaluate('window.scrollTo(0, 120)');
+    await sleep(300);
+    const saveS = await box('[data-testid=save]');
+    near(await outline(), [saveS.l, saveS.t, saveS.w, saveS.h], 'on scroll the outline follows the clicked element');
+    await page.evaluate('window.scrollTo(0, 0)');
+    await sleep(300);
+    near(await outline(), locked, 'scrolling back puts it back');
+    await shot(page, 'locked-target.png');
+    // Esc cancels the empty draft: hover highlighting resumes from where the pointer is
+    await move(others[0].cx, others[0].cy);
+    await page.key('Escape', 'Escape', 27);
+    await sleep(200);
+    assert.equal((await ui('drafts()')).length, 0);
+    assert.equal(await ui('mode()'), true, 'Esc closed the box; comment mode stays on');
+    near(await outline(), [others[0].l, others[0].t, others[0].w, others[0].h], 'after cancelling, the outline is back on the element under the pointer');
+    await move(save.cx, save.cy);
+    near(await outline(), [save.l, save.t, save.w, save.h], 'hover highlighting follows the pointer again');
+    // Enter saves a draft: the box closes and hover highlighting resumes too
+    await page.click(save.cx, save.cy);
+    await sleep(150);
+    await page.send('Input.insertText', { text: 'locked' });
+    await move(others[1].cx, others[1].cy);
+    near(await outline(), [save.l, save.t, save.w, save.h], 'still locked while typing');
+    await page.key('Enter', 'Enter', 13, 0);
+    await sleep(200);
+    near(await outline(), [others[1].l, others[1].t, others[1].w, others[1].h], 'after saving the draft, hover highlighting resumes');
+    await page.key('Escape', 'Escape', 27);
+    await clickOn('discard');
+    if ((await ui('drafts()')).length) await clickOn('discard');
+    assert.equal((await ui('drafts()')).length, 0);
+    assert.equal(await ui('mode()'), false);
+    step('locked target: with the comment box open, mouse moves (page, cluster, the box) and clicks do not move the outline, draft marker or box; scroll follows the element; hover resumes after Esc / Enter');
+  }
+
   // now three comments sent with one shortcut: ONE push listing all three
   await page.key('c', 'KeyC', 67, 0, 'c');
   for (let i = 0; i < 3; i++) await addDraft(i);

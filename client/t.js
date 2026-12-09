@@ -606,11 +606,28 @@
   }
   function boxTo(node, r) { node.style.display = 'block'; node.style.left = r.left + 'px'; node.style.top = r.top + 'px'; node.style.width = r.width + 'px'; node.style.height = r.height + 'px'; }
 
+  // While a draft's comment box is open, the target is locked to the clicked
+  // element: no hover re-targeting. The outline (and the draft marker and box,
+  // via position()) only follow scroll, resize and layout changes.
+  var lockedDraft = function () { return !!(ui.bubble && isDraft(ui.openId) && draftOf(ui.openId)); };
+  function showLocked() {
+    var d = draftOf(ui.openId);
+    var t = d && ui.els[d.id];
+    if (d && d.region) { var at = locate(d); boxTo(E.hover, { left: at.x, top: at.y, width: at.w, height: at.h }); }
+    else if (t && t.isConnected && t !== document.body) boxTo(E.hover, t.getBoundingClientRect());
+    else E.hover.style.display = 'none';
+  }
+  function hoverUnderPointer() {
+    var t = lastPt && under(lastPt.x, lastPt.y);
+    if (t && t !== document.body && !ours(t)) boxTo(E.hover, t.getBoundingClientRect()); else E.hover.style.display = 'none';
+  }
+
   var down = null;
   var lastPt = null;
   document.addEventListener('pointermove', function (e) {
     lastPt = { x: e.clientX, y: e.clientY };
     if (!ui.commenting || ours(e.target)) return;
+    if (lockedDraft()) { showLocked(); return; } // the comment box is open: the outline stays on the clicked element
     if (down) {
       var dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (Math.abs(dx) + Math.abs(dy) > 6) down.dragging = true;
@@ -629,6 +646,9 @@
     var d = down;
     down = null;
     E.drag.style.display = 'none';
+    // A draft's comment box is open: a click on the page does not re-target it
+    // (Esc or Enter, then the next click, starts another comment).
+    if (lockedDraft()) { if (ui.commenting) showLocked(); return; }
     if (d.dragging) {
       var r = { left: Math.min(e.clientX, d.x), top: Math.min(e.clientY, d.y), right: Math.max(e.clientX, d.x), bottom: Math.max(e.clientY, d.y) };
       var t = under((r.left + r.right) / 2, (r.top + r.bottom) / 2);
@@ -789,6 +809,7 @@
       if (m.region) { m.region.style.left = Math.round(at.x) + 'px'; m.region.style.top = Math.round(at.y) + 'px'; m.region.style.width = at.w + 'px'; m.region.style.height = at.h + 'px'; }
     }
     if (ui.openId && ui.bubble && ui.markers[ui.openId]) placeBubble();
+    if (lockedDraft()) showLocked();
   }
   var raf = 0;
   var schedule = function () { if (!raf) raf = requestAnimationFrame(function () { raf = 0; position(); }); };
@@ -820,6 +841,7 @@
     var was = ui.openId;
     ui.openId = null;
     if (isDraft(was) && draftOf(was) && !draftOf(was).text.trim()) dropDraft(was); // nothing typed: nothing to keep
+    if (ui.commenting) hoverUnderPointer(); // unlocked: hover highlighting resumes from where the pointer is
     renderMarkers();
     updateCluster();
   }
@@ -945,6 +967,7 @@
     renderMarkers();
     placeBubble();
     setTimeout(function () { ta.focus(); msgs.scrollTop = msgs.scrollHeight; }, 30);
+    if (lockedDraft()) showLocked(); // the outline shows the draft's element, not whatever was hovered last
   }
   function refreshBubble(id) {
     if (ui.openId !== id || !ui.bubble) return;
