@@ -194,8 +194,8 @@ Clicking **Send** (or posting a reply/reopen in a thread) wakes the agent immedi
 | --- | --- | --- |
 | **Claude Code** | `asyncRewake` hooks (`SessionStart`, `Stop` → `broizer hook wake`), `UserPromptSubmit` (`broizer hook prompt`), plus MCP `claude/channel` | `broizer setup` / `broizer init` (`~/.claude/settings.json` & `.claude/settings.local.json`) or the plugin |
 | **pi** | `~/.pi/agent/extensions/broizer-wake.js` listens on `broizer hook wake` per interactive session and calls `pi.sendUserMessage(..., { deliverAs: 'followUp' })` | `broizer setup` / `broizer init` / extension popup |
-| **opencode** | `broizer mcp` calls `opencode api session.prompt` on the matching project session as soon as a pin/batch/reply is pushed (`BROIZER_NO_CLIENT_WAKE=1` disables) | Automatic once `broizer mcp` is registered |
-| **Codex** | `broizer mcp` calls `codex queue --thread <id> --message ... --resume` for the matching project thread (`BROIZER_NO_CLIENT_WAKE=1` disables) | Automatic once `broizer mcp` is registered |
+| **opencode** | The daemon calls `opencode api session.prompt` for connected `opencode` sessions as soon as a pin/batch/reply arrives (`BROIZER_NO_CLIENT_WAKE=1` disables) | Automatic once `broizer mcp` is registered |
+| **Codex** | The daemon calls `codex queue --thread <id> --message ... --resume` for connected Codex sessions (`BROIZER_NO_CLIENT_WAKE=1` disables) | Automatic once `broizer mcp` is registered |
 | **Antigravity** | `PreInvocation` hook (`broizer hook agy`) in `~/.gemini/config/hooks.json` injects open comments on turn start + standard MCP notifications | `broizer setup` / `broizer init` / extension popup |
 
 ### Details for Claude Code

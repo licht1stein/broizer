@@ -69,7 +69,7 @@ async function main() {
   const { chromium } = await import('playwright-core');
 
   // --- daemon, a project with three origins, its agent
-  const daemon = child(process.execPath, [CLI, 'daemon'], { env: { ...process.env, ...env } });
+  const daemon = child(process.execPath, [CLI, 'daemon'], { env: { ...process.env, BROIZER_NO_CLIENT_WAKE: '1', ...env } });
   await until(() => daemon.out.includes('running'), 8000, 'daemon');
   const [pA, pCsp, pTag, pFree] = [await freePort(), await freePort(), await freePort(), await freePort()];
   const shop = project(work, 'shop', { config: { origins: [`http://localhost:${pA}`, `http://localhost:${pCsp}`, `http://localhost:${pTag}`] } });

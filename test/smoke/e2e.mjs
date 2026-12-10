@@ -22,7 +22,7 @@ const shot = async (page, name) => { if (SHOTS) await page.shot(path.join(SHOTS,
 
 async function main() {
   // --- daemon
-  const daemon = child(process.execPath, [CLI, 'daemon'], { env: { ...process.env, ...env } });
+  const daemon = child(process.execPath, [CLI, 'daemon'], { env: { ...process.env, BROIZER_NO_CLIENT_WAKE: '1', ...env } });
   await until(() => daemon.out.includes('running'), 8000, 'daemon');
   globalThis.__daemonOut = () => daemon.out;
   step(`daemon up: ${base}, socket ${path.join(home, 'agent.sock')} (mode ${(fs.statSync(path.join(home, 'agent.sock')).mode & 0o777).toString(8)})`);

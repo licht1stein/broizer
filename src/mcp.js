@@ -13,8 +13,7 @@ import { SubscribeRequestSchema, UnsubscribeRequestSchema, SetLevelRequestSchema
 import fs from 'node:fs';
 import { connectUnix } from './rpc.js';
 import * as P from './paths.js';
-import { TOOLS, UNTRUSTED, schemaOf, failure, notificationsFor, pinLine, pinRow, wakeText, replyLine, awaitingItem, pushWakeMessage } from './core/tools.js';
-import { wakeClient } from './sys/wake.js';
+import { TOOLS, UNTRUSTED, schemaOf, failure, notificationsFor, pinLine, pinRow, wakeText, replyLine, awaitingItem } from './core/tools.js';
 
 export { pinLine, UNTRUSTED, wakeText, replyLine, awaitingItem };
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -111,13 +110,6 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
       if (data.pins.length === 1) { event = 'pin.created'; data = { pin: data.pins[0] }; }
     }
     await notify(notificationsFor(event, data, { subscribed }));
-    if (stdio) {
-      const msg = pushWakeMessage(event, data);
-      if (msg) {
-        const client = agentLabel(lowLevel.getClientVersion()?.name);
-        wakeClient({ client, root, message: msg }).catch(() => {});
-      }
-    }
   }
 
   let stopping = false;
@@ -127,7 +119,8 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
     if (connecting) return connecting;
     connecting = (async () => {
       const d = await connectDaemon();
-      const hello = await d.call('hello', { root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, browser: cfg.browser, agent: agentName(), client: lowLevel.getClientVersion() || null });
+      const sessionId = process.env.CODEX_THREAD_ID || process.env.OPENCODE_SESSION_ID || null;
+      const hello = await d.call('hello', { root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, browser: cfg.browser, agent: agentName(), client: lowLevel.getClientVersion() || null, sessionId });
       d.on('push', (e, data) => onPush(e, data).catch(() => {}));
       // Daemon restarted or crashed: reconnect (restarting it if needed) while the client is here.
       d.on('close', () => { daemon = null; if (!stopping) setTimeout(() => { if (!stopping) ensure().catch(() => {}); }, 1000); });

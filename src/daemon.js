@@ -20,7 +20,9 @@ import { inputBatch, toCdp } from './core/cast.js';
 import { isAlarming } from './core/telemetry.js';
 import { cwdForPort, cachedCwdForPort } from './sys/ports.js';
 import { installedAgents as defaultInstalledAgents, launchAgent as defaultLaunchAgent, inspectGlobalMcp as defaultInspectMcp, setupGlobalMcp as defaultSetupMcp } from './sys/launch.js';
-import { launchPrompt } from './core/agents.js';
+import { wakeClient as defaultWakeClient } from './sys/wake.js';
+import { agentLabel, launchPrompt } from './core/agents.js';
+import { pushWakeMessage } from './core/tools.js';
 import { Browsers } from './browser/session.js';
 import { Views } from './browser/cast.js';
 import { browserConfig } from './core/config.js';
@@ -83,6 +85,7 @@ export async function startDaemon(opts = {}) {
   const doLaunchAgent = opts.launchAgent || defaultLaunchAgent;
   const doInspectMcp = opts.inspectMcp || ((a) => defaultInspectMcp({ installed: a }));
   const doSetupMcp = opts.setupMcp || ((a) => defaultSetupMcp({ installed: a }));
+  const doWakeClient = opts.wakeClient || defaultWakeClient;
   const agents = new Set(); // agent connections (role mcp)
   const tabs = new Map(); // tab id -> { id, origin, url, title, project, control, session }
   const sse = new Set(); // { origin, tab, send(msg), end() }: a page's /live stream, or a tab watched through the extension's hub
@@ -109,7 +112,20 @@ export async function startDaemon(opts = {}) {
 
   // ------------------------------------------------- effects (pushes)
   const agentNames = (project) => [...agents].filter((c) => c.meta && (!project || c.meta.project === project)).map((c) => c.meta.agent);
-  const toAgents = (project, event, data) => { for (const c of agents) if (c.meta && (!project || c.meta.project === project)) c.push(event, data); };
+  const toAgents = (project, event, data) => {
+    const msg = pushWakeMessage(event, data);
+    const woke = new Set();
+    for (const c of agents) {
+      if (!c.meta || (project && c.meta.project !== project)) continue;
+      c.push(event, data);
+      if (!msg) continue;
+      const client = agentLabel(c.meta.client?.name || String(c.meta.agent || '').split('@')[0]);
+      const key = `${client}\0${c.meta.project}\0${c.meta.sessionId || ''}`;
+      if (woke.has(key)) continue;
+      woke.add(key);
+      Promise.resolve(doWakeClient({ client, root: c.meta.project, sessionId: c.meta.sessionId || null, message: msg })).catch(() => {});
+    }
+  };
   const toPages = (origin, msg) => {
     for (const s of sse) if (!origin || s.origin === origin) s.send(msg);
   };
@@ -415,7 +431,7 @@ export async function startDaemon(opts = {}) {
       if (adopted.events.length) { log(`${proj.name}: adopted ${adopted.events.length} comment(s) from the inbox`); execute(adopted.effects); }
       const role = p.role || 'mcp';
       const wanted = p.agent || `agent@${proj.name}`;
-      conn.meta = { id: newId('a'), project: root, name: proj.name, agent: role === 'mcp' ? uniqueName(agentNames(), wanted) : wanted, client: p.client || null, since: iso(), role };
+      conn.meta = { id: newId('a'), project: root, name: proj.name, agent: role === 'mcp' ? uniqueName(agentNames(), wanted) : wanted, client: p.client || null, sessionId: p.sessionId ? String(p.sessionId) : null, since: iso(), role };
       conn.browser = browserConfig(p.browser ?? cfg.browser);   // the project's browser provider (.broizer.json)
       if (role === 'mcp') {
         agents.add(conn);

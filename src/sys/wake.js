@@ -11,21 +11,25 @@ import { findOnPath } from './launch.js';
 
 const execFileAsync = promisify(execFile);
 
-export async function wakeOpencode({ root, message, env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, env.PATH) } = {}) {
+export async function wakeOpencode({ root, sessionId = null, message, env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, env.PATH) } = {}) {
   const bin = which('opencode');
-  if (!bin || !root || !message) return { ok: false, why: 'missing' };
-  let listed;
-  try {
-    const r = await exec(bin, ['api', 'session.list'], { env, timeout: 5000, maxBuffer: 4 * 1024 * 1024 });
-    listed = JSON.parse(String(r.stdout || '{}'));
-  } catch (e) {
-    return { ok: false, why: 'list failed: ' + (e?.message || e) };
+  if (!bin || !message || (!sessionId && !root)) return { ok: false, why: 'missing' };
+  let id = sessionId ? String(sessionId).trim() : '';
+  if (!id) {
+    let listed;
+    try {
+      const r = await exec(bin, ['api', 'session.list'], { env, timeout: 5000, maxBuffer: 4 * 1024 * 1024 });
+      listed = JSON.parse(String(r.stdout || '{}'));
+    } catch (e) {
+      return { ok: false, why: 'list failed: ' + (e?.message || e) };
+    }
+    const session = pickOpencodeSession(listed?.data || [], root);
+    if (!session) return { ok: false, why: 'no matching session' };
+    id = session.id;
   }
-  const session = pickOpencodeSession(listed?.data || [], root);
-  if (!session) return { ok: false, why: 'no matching session' };
   try {
-    await exec(bin, ['api', 'session.prompt', '--param', `sessionID=${session.id}`, '--data', JSON.stringify({ text: message })], { env, timeout: 10000 });
-    return { ok: true, session: session.id };
+    await exec(bin, ['api', 'session.prompt', '--param', `sessionID=${id}`, '--data', JSON.stringify({ text: message })], { env, timeout: 10000 });
+    return { ok: true, session: id };
   } catch (e) {
     return { ok: false, why: 'prompt failed: ' + (e?.message || e) };
   }
@@ -69,10 +73,10 @@ export function findCodexThread({ root, home = os.homedir(), env = process.env }
   return null;
 }
 
-export async function wakeCodex({ root, message, home = os.homedir(), env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, env.PATH) } = {}) {
+export async function wakeCodex({ root, sessionId = null, message, home = os.homedir(), env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, env.PATH) } = {}) {
   const bin = which('codex');
-  if (!bin || !root || !message) return { ok: false, why: 'missing' };
-  const thread = findCodexThread({ root, home, env });
+  if (!bin || !message || (!sessionId && !root)) return { ok: false, why: 'missing' };
+  const thread = (sessionId && String(sessionId).trim()) || findCodexThread({ root, home, env });
   if (!thread) return { ok: false, why: 'no matching thread' };
   try {
     await exec(bin, ['queue', '--thread', thread, '--message', message, '--resume'], { env, timeout: 10000 });
@@ -82,9 +86,9 @@ export async function wakeCodex({ root, message, home = os.homedir(), env = proc
   }
 }
 
-export function wakeClient({ client, root, message, env = process.env } = {}) {
+export function wakeClient({ client, root, sessionId = null, message, env = process.env } = {}) {
   if (!message || env.BROIZER_NO_CLIENT_WAKE === '1' || env.BROIZER_WAKE === '0') return Promise.resolve({ ok: false, why: 'disabled' });
-  if (client === 'opencode') return wakeOpencode({ root, message, env });
-  if (client === 'codex') return wakeCodex({ root, message, env });
+  if (client === 'opencode') return wakeOpencode({ root, sessionId, message, env });
+  if (client === 'codex') return wakeCodex({ root, sessionId, message, env });
   return Promise.resolve({ ok: false, why: 'not needed' });
 }
