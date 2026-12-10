@@ -6,7 +6,7 @@ import { authorize, uniqueName, tabClaimAllowed, hostAllowed, corsHeaders } from
 import { resolvePaths, findProjectRoot, projectConfig, chromeArgs, purgePlan } from '../src/core/config.js';
 import { planInit, planGlobalAgentConfigs, planRemoveGlobalAgentConfigs, planRemoveProjectInit, upsertCodexToml, removeCodexToml, initCommand } from '../src/core/init.js';
 import { normalizeArgs, targetOf, check, cleanRef, ACTION_NAMES } from '../src/core/actions.js';
-import { notificationsFor, pinRow, schemaOf, TOOLS } from '../src/core/tools.js';
+import { notificationsFor, pushWakeMessage, pinRow, schemaOf, TOOLS } from '../src/core/tools.js';
 import { normalizeBatch, query, contextFor, appendWindow } from '../src/core/telemetry.js';
 import { mirrorFiles } from '../src/core/mirror.js';
 
@@ -203,7 +203,7 @@ test('upsertCodexToml: appends, updates in place, preserves other sections/keys,
   assert.equal(upsertCodexToml(updated, ['broizer']), updated, 'idempotent');
 });
 
-test('planGlobalAgentConfigs: plans all 5 named agents, preserves existing keys, handles empty and invalid JSON safely', () => {
+test('planGlobalAgentConfigs: plans all 5 named agents (MCP + live wake), preserves existing keys, handles empty and invalid JSON safely', () => {
   const installed = [
     { id: 'claude', label: 'Claude Code' },
     { id: 'codex', label: 'Codex' },
@@ -213,28 +213,43 @@ test('planGlobalAgentConfigs: plans all 5 named agents, preserves existing keys,
   ];
   const files = {
     '/h/.claude.json': JSON.stringify({ numStartups: 5, mcpServers: { keep: { command: 'k' } } }),
+    '/h/.claude/settings.json': JSON.stringify({ theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } }),
     '/h/.codex/config.toml': 'model = "o3"\n',
     '/xdg/opencode/opencode.json': JSON.stringify({ theme: 'dark', mcp: {} }),
     '/h/.gemini/config/mcp_config.json': '', // 0-byte file (as Antigravity creates by default)
+    '/h/.gemini/config/hooks.json': JSON.stringify({ other: { PreInvocation: [{ type: 'command', command: 'echo hi' }] } }),
   };
   const plan = planGlobalAgentConfigs({ installed, home: '/h', env: { XDG_CONFIG_HOME: '/xdg' }, cmd: ['broizer'], readFile: (f) => (f in files ? files[f] : null) });
-  const by = Object.fromEntries(plan.map((p) => [p.agent, p]));
-  assert.deepEqual(Object.keys(by).sort(), ['antigravity', 'claude', 'codex', 'opencode', 'pi']);
-  assert.equal(by.claude.file, '/h/.claude.json');
-  assert.deepEqual(by.claude.json.mcpServers.broizer, { type: 'stdio', command: 'broizer', args: ['mcp'] });
-  assert.equal(by.claude.json.numStartups, 5);
-  assert.ok(by.claude.json.mcpServers.keep);
-  assert.equal(by.codex.file, '/h/.codex/config.toml');
-  assert.match(by.codex.text, /model = "o3"[\s\S]*\[mcp_servers\.broizer\]/);
-  assert.equal(by.opencode.file, '/xdg/opencode/opencode.json');
-  assert.deepEqual(by.opencode.json.mcp.servers.broizer, { type: 'local', command: ['broizer', 'mcp'] });
-  assert.equal(by.opencode.json.theme, 'dark');
-  assert.equal(by.pi.file, '/h/.pi/agent/mcp.json');
-  assert.deepEqual(by.pi.json.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
-  assert.equal(by.antigravity.file, '/h/.gemini/config/mcp_config.json');
-  assert.deepEqual(by.antigravity.json.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+  const byFile = Object.fromEntries(plan.map((p) => [p.file, p]));
+  assert.deepEqual(Object.keys(byFile).sort(), [
+    '/h/.claude.json',
+    '/h/.claude/settings.json',
+    '/h/.codex/config.toml',
+    '/h/.gemini/config/hooks.json',
+    '/h/.gemini/config/mcp_config.json',
+    '/h/.pi/agent/extensions/broizer-wake.js',
+    '/h/.pi/agent/mcp.json',
+    '/xdg/opencode/opencode.json',
+  ]);
+  assert.deepEqual(byFile['/h/.claude.json'].json.mcpServers.broizer, { type: 'stdio', command: 'broizer', args: ['mcp'] });
+  assert.equal(byFile['/h/.claude.json'].json.numStartups, 5);
+  assert.ok(byFile['/h/.claude.json'].json.mcpServers.keep);
+  assert.equal(byFile['/h/.claude/settings.json'].kind, 'wake');
+  assert.equal(byFile['/h/.claude/settings.json'].json.theme, 'dark');
+  assert.equal(byFile['/h/.claude/settings.json'].json.hooks.Stop.length, 2);
+  assert.equal(byFile['/h/.claude/settings.json'].json.hooks.Stop[1].hooks[0].asyncRewake, true);
+  assert.match(byFile['/h/.codex/config.toml'].text, /model = "o3"[\s\S]*\[mcp_servers\.broizer\]/);
+  assert.deepEqual(byFile['/xdg/opencode/opencode.json'].json.mcp.servers.broizer, { type: 'local', command: ['broizer', 'mcp'] });
+  assert.equal(byFile['/xdg/opencode/opencode.json'].json.theme, 'dark');
+  assert.deepEqual(byFile['/h/.pi/agent/mcp.json'].json.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+  assert.equal(byFile['/h/.pi/agent/extensions/broizer-wake.js'].kind, 'wake');
+  assert.match(byFile['/h/.pi/agent/extensions/broizer-wake.js'].text, /pi\.sendUserMessage/);
+  assert.deepEqual(byFile['/h/.gemini/config/mcp_config.json'].json.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+  assert.equal(byFile['/h/.gemini/config/hooks.json'].kind, 'wake');
+  assert.ok(byFile['/h/.gemini/config/hooks.json'].json.other, 'other Antigravity hooks preserved');
+  assert.equal(byFile['/h/.gemini/config/hooks.json'].json.broizer.PreInvocation[0].command, 'broizer hook agy');
 
-  // Second run reports changed: false for every agent.
+  // Second run reports changed: false for every entry.
   const written = Object.fromEntries(plan.map((p) => [p.file, p.text]));
   const second = planGlobalAgentConfigs({ installed, home: '/h', env: { XDG_CONFIG_HOME: '/xdg' }, cmd: ['broizer'], readFile: (f) => written[f] ?? null });
   assert.ok(second.every((p) => !p.changed && !p.skipped));
@@ -255,19 +270,25 @@ test('removeCodexToml + planRemoveGlobalAgentConfigs + planRemoveProjectInit: cl
 
   const files = {
     '/h/.claude.json': JSON.stringify({ numStartups: 5, mcpServers: { keep: { command: 'k' }, broizer: { type: 'stdio', command: 'broizer', args: ['mcp'] } } }),
+    '/h/.claude/settings.json': JSON.stringify({ theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }, { hooks: [{ type: 'command', command: 'broizer hook wake' }] }] } }),
     '/h/.codex/config.toml': withBroizer,
     '/xdg/opencode/opencode.json': JSON.stringify({ theme: 'dark', mcp: { servers: { keep: { type: 'local', command: ['k'] }, broizer: { type: 'local', command: ['broizer', 'mcp'] } } } }),
     '/h/.pi/agent/mcp.json': JSON.stringify({ mcpServers: { broizer: { command: 'broizer', args: ['mcp'] } } }),
+    '/h/.pi/agent/extensions/broizer-wake.js': '// Managed by broizer\n',
     '/h/.gemini/config/mcp_config.json': JSON.stringify({ mcpServers: { broizer: { command: 'broizer', args: ['mcp'] } } }),
+    '/h/.gemini/config/hooks.json': JSON.stringify({ other: { PreInvocation: [] }, broizer: { PreInvocation: [{ type: 'command', command: 'broizer hook agy' }] } }),
   };
   const removed = planRemoveGlobalAgentConfigs({ home: '/h', env: { XDG_CONFIG_HOME: '/xdg' }, readFile: (f) => files[f] ?? null });
-  const by = Object.fromEntries(removed.map((r) => [r.agent, r]));
-  assert.ok(['claude', 'codex', 'opencode', 'pi', 'antigravity'].every((id) => by[id].changed));
-  assert.deepEqual(by.claude.json, { numStartups: 5, mcpServers: { keep: { command: 'k' } } });
-  assert.equal(by.codex.text, baseToml);
-  assert.deepEqual(by.opencode.json, { theme: 'dark', mcp: { servers: { keep: { type: 'local', command: ['k'] } } } });
-  assert.deepEqual(by.pi.json, { mcpServers: {} });
-  assert.deepEqual(by.antigravity.json, { mcpServers: {} });
+  const byFile = Object.fromEntries(removed.map((r) => [r.file, r]));
+  assert.ok(Object.values(byFile).every((r) => r.changed));
+  assert.deepEqual(byFile['/h/.claude.json'].json, { numStartups: 5, mcpServers: { keep: { command: 'k' } } });
+  assert.deepEqual(byFile['/h/.claude/settings.json'].json, { theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } });
+  assert.equal(byFile['/h/.codex/config.toml'].text, baseToml);
+  assert.deepEqual(byFile['/xdg/opencode/opencode.json'].json, { theme: 'dark', mcp: { servers: { keep: { type: 'local', command: ['k'] } } } });
+  assert.deepEqual(byFile['/h/.pi/agent/mcp.json'].json, { mcpServers: {} });
+  assert.equal(byFile['/h/.pi/agent/extensions/broizer-wake.js'].remove, true);
+  assert.deepEqual(byFile['/h/.gemini/config/mcp_config.json'].json, { mcpServers: {} });
+  assert.deepEqual(byFile['/h/.gemini/config/hooks.json'].json, { other: { PreInvocation: [] } });
 
   // Project-local cleanup: removes empty files created solely for broizer, keeps user entries in shared files.
   const onlyOurs = planRemoveProjectInit({
@@ -378,4 +399,21 @@ test('tools: a batch is one notification listing every comment, each with its id
   for (const k of Object.keys(c.meta)) assert.match(k, /^[A-Za-z0-9_]+$/);
   assert.match(notificationsFor('pin.batch', { batch: 'b_abc123', pins: [mk(1, null)] })[0].params.content, /inbox/);
   assert.match(pinRow(pins[1]), /\[2 of 3 sent together\]/);
+});
+
+test('pushWakeMessage: formats wake messages for new pins, batches, and human replies/reopens; ignores resolve/other', () => {
+  const pin = {
+    id: 'p_1', number: 4, url: 'http://localhost:3000/', selector: 'h1', comment: 'Fix title', status: 'claimed', claimed_by: 'opencode@shop',
+    thread: [
+      { from: 'human', message: 'Fix title' },
+      { from: 'agent', message: 'Which color?' },
+      { from: 'human', message: 'Use blue instead' },
+    ],
+  };
+  assert.match(pushWakeMessage('pin.created', { pin }), /#4 p_1.*"Fix title"/);
+  assert.match(pushWakeMessage('pin.batch', { pins: [pin, { ...pin, id: 'p_2', number: 5, comment: 'Fix nav' }] }), /#4 p_1[\s\S]*#5 p_2/);
+  assert.match(pushWakeMessage('pin.updated', { pin, event: 'reply' }), /reply on #4 p_1.*Use blue instead.*Which color\?/i);
+  assert.match(pushWakeMessage('pin.updated', { pin, event: 'reopen' }), /reply on #4 p_1.*reopened the comment/i);
+  assert.equal(pushWakeMessage('pin.updated', { pin, event: 'resolve' }), null);
+  assert.equal(pushWakeMessage('page.errors', { events: [] }), null);
 });

@@ -43,6 +43,20 @@ const askedBefore = (p) => {
 export const awaitingItem = (pin) => ({ pin, messages: [lastHuman(pin)?.message || ''], asked: askedBefore(pin) });
 const lastHuman = (p) => [...(p.thread || [])].reverse().find((t) => t.from === 'human');
 
+// Turn a live daemon push (pin.created, pin.batch, or human reply/reopen) into
+// the wake prompt text delivered to idle agents (OpenCode, Codex, etc.).
+export function pushWakeMessage(event, data) {
+  if (event === 'pin.created' && data?.pin) return wakeText({ pins: [data.pin] }).trim();
+  if (event === 'pin.batch' && Array.isArray(data?.pins) && data.pins.length) return wakeText({ pins: data.pins }).trim();
+  if (event === 'pin.updated' && data?.pin && (data.event === 'reply' || data.event === 'reopen')) {
+    const item = data.event === 'reopen'
+      ? { pin: data.pin, messages: ['reopened the comment'], asked: askedBefore(data.pin) }
+      : awaitingItem(data.pin);
+    return wakeText({ replies: [item] }).trim();
+  }
+  return null;
+}
+
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 const json = (o) => text(JSON.stringify(o, null, 2));
 export const failure = (msg) => ({ content: [{ type: 'text', text: 'Error: ' + msg }], isError: true });

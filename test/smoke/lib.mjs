@@ -90,7 +90,7 @@ export async function agent(name, cwd, env) {
   client.fallbackNotificationHandler = async (n) => { pushed.push({ method: n.method, params: n.params, at: Date.now() }); };
   client.setNotificationHandler(LoggingMessageNotificationSchema, async (n) => { pushed.push({ method: n.method, params: n.params, at: Date.now() }); });
   client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => { pushed.push({ method: n.method, params: n.params, at: Date.now() }); });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd, env: { ...process.env, ...env }, stderr: 'pipe' }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], cwd, env: { ...process.env, BROIZER_NO_CLIENT_WAKE: '1', ...env }, stderr: 'pipe' }));
   cleanups.push(() => client.close());
   const call = async (tool, args = {}) => {
     const r = await client.callTool({ name: tool, arguments: args });

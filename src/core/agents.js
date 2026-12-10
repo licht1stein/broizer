@@ -187,3 +187,20 @@ export function planAgentLaunch({ agentId, projectRoot, projects = [], installed
   if (!term.ok) return { ok: false, status: 503, error: term.error };
   return { ok: true, agent, project: { name: proj.name || path.basename(proj.root), root: proj.root }, spawn: term };
 }
+
+// Pick the active / most recently touched top-level OpenCode session for `root`
+// from `opencode api session.list` output. Exact directory match wins over a
+// subdirectory inside `root`.
+export function pickOpencodeSession(sessions = [], root = '') {
+  const norm = (p) => String(p || '').replace(/\/+$/, '');
+  const want = norm(root);
+  if (!want || !Array.isArray(sessions)) return null;
+  const top = sessions.filter((s) => s && s.id && !s.parentID && !s.time?.archived && s.location?.directory);
+  const score = (s) => Math.max(Number(s.time?.viewed || 0), Number(s.time?.updated || 0), Number(s.time?.created || 0));
+  const exact = top.filter((s) => norm(s.location.directory) === want);
+  if (exact.length) return exact.sort((a, b) => score(b) - score(a))[0];
+  const prefix = want + '/';
+  const sub = top.filter((s) => norm(s.location.directory).startsWith(prefix));
+  if (sub.length) return sub.sort((a, b) => score(b) - score(a))[0];
+  return null;
+}

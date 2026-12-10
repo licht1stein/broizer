@@ -71,6 +71,7 @@ test('init detects installed agents (claude, codex, opencode, pi, agy) and updat
   fs.writeFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'model = "o3"\n');
   fs.mkdirSync(path.join(fakeHome, '.gemini', 'config'), { recursive: true });
   fs.writeFileSync(path.join(fakeHome, '.gemini', 'config', 'mcp_config.json'), '');
+  fs.writeFileSync(path.join(fakeHome, '.gemini', 'config', 'hooks.json'), JSON.stringify({ keep: { PreInvocation: [{ type: 'command', command: 'echo keep' }] } }));
 
   const env = { HOME: fakeHome, XDG_CONFIG_HOME: fakeXdg, BROIZER_HOME: tmpDir('tt-inst-g'), PATH: `${binDir}:${path.dirname(process.execPath)}` };
 
@@ -94,6 +95,12 @@ test('init detects installed agents (claude, codex, opencode, pi, agy) and updat
   assert.deepEqual(pi.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
   const agy = JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
   assert.deepEqual(agy.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+  const claudeHooks = JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude', 'settings.json'), 'utf8'));
+  assert.equal(claudeHooks.hooks.Stop[0].hooks[0].asyncRewake, true);
+  assert.ok(fs.existsSync(path.join(fakeHome, '.pi', 'agent', 'extensions', 'broizer-wake.js')), 'pi wake extension installed');
+  const agyHooks = JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'config', 'hooks.json'), 'utf8'));
+  assert.ok(agyHooks.keep, 'existing Antigravity hooks preserved');
+  assert.equal(agyHooks.broizer.PreInvocation[0].command, 'broizer hook agy');
 
   const again = await run(['init', '--bare'], { cwd: root, env });
   assert.equal(again.code, 0, again.err);
@@ -108,6 +115,9 @@ test('init detects installed agents (claude, codex, opencode, pi, agy) and updat
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeXdg, 'opencode', 'opencode.json'), 'utf8')), { mcp: { servers: {} } });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.pi', 'agent', 'mcp.json'), 'utf8')), { mcpServers: {} });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'config', 'mcp_config.json'), 'utf8')), { mcpServers: {} });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude', 'settings.json'), 'utf8')), {});
+  assert.ok(!fs.existsSync(path.join(fakeHome, '.pi', 'agent', 'extensions', 'broizer-wake.js')), 'pi wake extension removed');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'config', 'hooks.json'), 'utf8')), { keep: { PreInvocation: [{ type: 'command', command: 'echo keep' }] } });
   assert.ok(!fs.existsSync(path.join(root, '.mcp.json')), 'empty .mcp.json removed');
   assert.ok(!fs.existsSync(path.join(root, '.claude', 'settings.local.json')), 'empty settings.local.json removed');
 
@@ -189,6 +199,15 @@ test('hooks: prompt adds open comments as context; wake exits 2 on a new comment
   const w = await waking;
   assert.equal(w.code, 2);
   assert.match(w.err, /Footer typo/);
+
+  // Antigravity PreInvocation hook: injects open comments on invocationNum 0, skips mid-turn steps.
+  const agy0 = await run(['hook', 'agy'], { env, cwd: root, input: JSON.stringify({ event: 'PreInvocation', invocationNum: 0 }) });
+  assert.equal(agy0.code, 0);
+  const agyOut = JSON.parse(agy0.out);
+  assert.match(agyOut.injectSteps[0].systemMessage.systemMessage, /Logo is blurry/);
+  const agy1 = await run(['hook', 'agy'], { env, cwd: root, input: JSON.stringify({ event: 'PreInvocation', invocationNum: 1 }) });
+  assert.equal(agy1.code, 0);
+  assert.deepEqual(JSON.parse(agy1.out), {});
 });
 
 test('hooks: wake exits 0 at once in a headless Claude Code session (claude -p must not hang)', async (t) => {

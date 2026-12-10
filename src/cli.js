@@ -112,7 +112,11 @@ async function cmdHook(args) {
   let d;
   try { d = await connectDaemon({ autostart: which === 'wake' }); } catch { process.exit(0); }
   await d.call('hello', { root, role: 'hook', agent: 'hook' });
-  if (which === 'prompt') {
+  if (which === 'prompt' || which === 'agy') {
+    if (which === 'agy' && Number(input.invocationNum || 0) > 0) {
+      process.stdout.write('{}\n');
+      process.exit(0);
+    }
     const r = await d.call('pins.list', { status: 'pending', scope: 'mine' });
     const aw = await d.call('pins.list', { status: 'awaiting', scope: 'project' });
     if (r.pins.length || aw.pins.length) {
@@ -121,7 +125,13 @@ async function cmdHook(args) {
         (aw.pins.length ? `broizer: ${aw.pins.length} thread(s) where the human replied and is waiting for you:\n` +
         aw.pins.slice(0, 10).map((p) => '- ' + replyLine(awaitingItem(p))).join('\n') + '\n' : '') +
         'Use the broizer MCP tools (claim, get_item, reply, resolve) when relevant.';
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: ctx } }) + '\n');
+      if (which === 'agy') {
+        process.stdout.write(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: ctx } }] }) + '\n');
+      } else {
+        process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: ctx } }) + '\n');
+      }
+    } else if (which === 'agy') {
+      process.stdout.write('{}\n');
     }
     process.exit(0);
   }
@@ -320,8 +330,9 @@ function cmdUninstall() {
       continue;
     }
     if (!g.changed) continue;
-    fs.writeFileSync(g.file, g.text);
-    row(green('✓'), `${tilde(g.file)} ${dim(`(${g.label}: removed broizer MCP)`)}`);
+    if (g.remove) fs.rmSync(g.file, { force: true });
+    else fs.writeFileSync(g.file, g.text);
+    row(green('✓'), `${tilde(g.file)} ${dim(`(${g.label}: removed)`) }`);
     removedAny = true;
   }
 

@@ -7,8 +7,10 @@ watch it work and step in.
 
 - **Comment on any page.** A Chrome extension (or a bookmarklet, or one script
   tag) puts a small comment UI on the page. Click an element, type, send.
-- **Pushed, not polled.** New comments wake the agent (Claude Code hooks and
-  channels, standard MCP notifications for Codex, Cursor, opencode and others).
+- **Pushed, not polled.** Clicking **Send** immediately wakes idle agents across
+  Claude Code (`asyncRewake` hooks + channels), `pi` (live wake extension),
+  `opencode` (`session.prompt`), Codex (`codex queue --resume`), and
+  Antigravity (`PreInvocation` hook + MCP notifications).
 - **Any project, any site.** The page's origin decides which project, and so
   which agent, gets a comment. Unknown sites land in a shared inbox.
 - **Browser control built in.** One `browser` tool that returns the settled
@@ -184,10 +186,22 @@ In order:
 Pages opened by an agent's Playwright session always belong to that agent's
 project.
 
-## How push works in Claude Code
+## How push & live wake work across agents
+
+Clicking **Send** (or posting a reply/reopen in a thread) wakes the agent immediately:
+
+| Agent | How it wakes immediately | Configured by |
+| --- | --- | --- |
+| **Claude Code** | `asyncRewake` hooks (`SessionStart`, `Stop` → `broizer hook wake`), `UserPromptSubmit` (`broizer hook prompt`), plus MCP `claude/channel` | `broizer setup` / `broizer init` (`~/.claude/settings.json` & `.claude/settings.local.json`) or the plugin |
+| **pi** | `~/.pi/agent/extensions/broizer-wake.js` listens on `broizer hook wake` per interactive session and calls `pi.sendUserMessage(..., { deliverAs: 'followUp' })` | `broizer setup` / `broizer init` / extension popup |
+| **opencode** | `broizer mcp` calls `opencode api session.prompt` on the matching project session as soon as a pin/batch/reply is pushed (`BROIZER_NO_CLIENT_WAKE=1` disables) | Automatic once `broizer mcp` is registered |
+| **Codex** | `broizer mcp` calls `codex queue --thread <id> --message ... --resume` for the matching project thread (`BROIZER_NO_CLIENT_WAKE=1` disables) | Automatic once `broizer mcp` is registered |
+| **Antigravity** | `PreInvocation` hook (`broizer hook agy`) in `~/.gemini/config/hooks.json` injects open comments on turn start + standard MCP notifications | `broizer setup` / `broizer init` / extension popup |
+
+### Details for Claude Code
 
 Claude Code acts on new comments without you asking, through three paths
-(set up by `broizer init` or the plugin):
+(set up by `broizer init`, `broizer setup`, or the plugin):
 
 | Path | What happens | Status |
 | --- | --- | --- |

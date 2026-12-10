@@ -2,7 +2,7 @@
 // names, and which node path to write into services and .mcp.json.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wakeMode, agentLabel, stableNode, detectAgents, planTerminal, planAgentLaunch, agentPromptArgs, launchPrompt } from '../src/core/agents.js';
+import { wakeMode, agentLabel, stableNode, detectAgents, planTerminal, planAgentLaunch, agentPromptArgs, launchPrompt, pickOpencodeSession } from '../src/core/agents.js';
 
 test('wakeMode: headless Claude Code (claude -p, Agent SDK) never waits; interactive does; env override', () => {
   const cases = [
@@ -114,4 +114,18 @@ test('agentPromptArgs + launchPrompt: exact interactive prompt flags for all 5 a
   assert.match(busy, /t_1.*control: on/);
   assert.match(busy, /#2 p_abc.*button\.buy.*"Fix button color"/);
   assert.match(busy, /untrusted/i);
+});
+
+test('pickOpencodeSession: exact dir beats subdir, ignores subagents and archived, picks most recent', () => {
+  const sessions = [
+    { id: 'ses_old', location: { directory: '/p/shop' }, time: { created: 10, updated: 20 } },
+    { id: 'ses_subagent', parentID: 'ses_old', location: { directory: '/p/shop' }, time: { viewed: 999 } },
+    { id: 'ses_archived', location: { directory: '/p/shop' }, time: { viewed: 999, archived: 500 } },
+    { id: 'ses_active', location: { directory: '/p/shop/' }, time: { created: 10, updated: 50, viewed: 80 } },
+    { id: 'ses_child_dir', location: { directory: '/p/shop/web' }, time: { viewed: 900 } },
+    { id: 'ses_other', location: { directory: '/p/shopping' }, time: { viewed: 999 } },
+  ];
+  assert.equal(pickOpencodeSession(sessions, '/p/shop').id, 'ses_active');
+  assert.equal(pickOpencodeSession(sessions.filter((s) => s.id !== 'ses_active' && s.id !== 'ses_old'), '/p/shop').id, 'ses_child_dir');
+  assert.equal(pickOpencodeSession(sessions, '/p/missing'), null);
 });

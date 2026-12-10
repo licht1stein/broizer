@@ -23,7 +23,110 @@ export function initCommand({ bare = false, cli, node, onPath = false }) {
   return hit ? { cmd: ['broizer'], why: hit[1] } : { cmd: [node, cli], why: 'not on PATH: absolute path to this checkout' };
 }
 
-const isOurs = (h) => /\bhook (wake|prompt)\b/.test(String(h.command || ''));
+const isOurs = (h) => /\bhook (wake|prompt|agy)\b/.test(String(h.command || ''));
+
+function hookCmdFor(cmd, sub) {
+  return [...cmd, 'hook', sub].map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(' ');
+}
+
+function mergeClaudeHooks(existingSettings, cmd) {
+  const s = { ...(existingSettings || {}) };
+  const all = { ...(s.hooks || {}) };
+  const put = (event, entry) => { all[event] = [...(all[event] || []).filter((g) => !(g.hooks || []).some(isOurs)), entry]; };
+  const wake = { hooks: [{ type: 'command', command: hookCmdFor(cmd, 'wake'), asyncRewake: true, timeout: 86400 }] };
+  put('SessionStart', wake);
+  put('Stop', wake);
+  put('UserPromptSubmit', { hooks: [{ type: 'command', command: hookCmdFor(cmd, 'prompt'), timeout: 5 }] });
+  s.hooks = all;
+  return s;
+}
+
+function stripClaudeHooks(existingSettings) {
+  if (!existingSettings || typeof existingSettings !== 'object' || !existingSettings.hooks || typeof existingSettings.hooks !== 'object') {
+    return { settings: existingSettings, changed: false };
+  }
+  let changed = false;
+  const nextHooks = {};
+  for (const [ev, list] of Object.entries(existingSettings.hooks)) {
+    if (!Array.isArray(list)) { nextHooks[ev] = list; continue; }
+    const kept = list.filter((g) => !(g?.hooks || []).some(isOurs));
+    if (kept.length !== list.length) changed = true;
+    if (kept.length) nextHooks[ev] = kept;
+  }
+  if (!changed) return { settings: existingSettings, changed: false };
+  const next = { ...existingSettings };
+  if (Object.keys(nextHooks).length) next.hooks = nextHooks;
+  else delete next.hooks;
+  return { settings: next, changed: true };
+}
+
+// Self-contained pi extension (~/.pi/agent/extensions/broizer-wake.js) that
+// keeps a `broizer hook wake` listener per interactive session and calls
+// `pi.sendUserMessage(..., { deliverAs: 'followUp' })` as soon as a comment or
+// human reply arrives.
+export function piWakeExtensionSource(cmd) {
+  return `// Managed by broizer (removed by \`broizer uninstall\`).
+// Wakes interactive pi sessions immediately when a browser comment or reply arrives.
+import { spawn } from 'node:child_process';
+
+const CMD = ${JSON.stringify(cmd)};
+
+export default function (pi) {
+  let proc = null;
+  let timer = 0;
+  let stopped = false;
+  let seq = 0;
+
+  function stop() {
+    stopped = true;
+    clearTimeout(timer);
+    timer = 0;
+    if (proc) { try { proc.kill(); } catch {} proc = null; }
+  }
+
+  function start(cwd, sid, mySeq) {
+    if (stopped || mySeq !== seq) return;
+    const child = spawn(CMD[0], [...CMD.slice(1), 'hook', 'wake'], {
+      cwd,
+      env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli', BROIZER_WAKE: '1' },
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    proc = child;
+    let err = '';
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', () => {
+      if (proc === child) proc = null;
+      if (!stopped && mySeq === seq) timer = setTimeout(() => start(cwd, sid, mySeq), 3000);
+    });
+    child.on('close', (code) => {
+      if (proc === child) proc = null;
+      if (stopped || mySeq !== seq) return;
+      const msg = err.trim();
+      if (code === 2 && msg) {
+        try { pi.sendUserMessage(msg, { deliverAs: 'followUp' }); } catch {}
+        timer = setTimeout(() => start(cwd, sid, mySeq), 200);
+        return;
+      }
+      timer = setTimeout(() => start(cwd, sid, mySeq), code === 0 ? 500 : 3000);
+    });
+    try { child.stdin.end(JSON.stringify({ session_id: sid, cwd, hook_event_name: 'SessionStart' })); } catch {}
+  }
+
+  pi.on('session_start', (_event, ctx) => {
+    if (process.env.BROIZER_WAKE === '0') return;
+    if (ctx?.hasUI === false && process.env.BROIZER_WAKE !== '1') return;
+    stop();
+    stopped = false;
+    const mySeq = ++seq;
+    const cwd = ctx?.cwd || process.cwd();
+    const sid = 'pi-' + process.pid + '-' + mySeq;
+    start(cwd, sid, mySeq);
+  });
+
+  pi.on('session_shutdown', stop);
+}
+`;
+}
 
 export function planInit({ existing = {}, cmd, hooks = true, origins = [] }) {
   const out = [];
@@ -32,16 +135,7 @@ export function planInit({ existing = {}, cmd, hooks = true, origins = [] }) {
   out.push({ file: '.mcp.json', json: mcp });
 
   if (hooks) {
-    const s = { ...(existing.settings || {}) };
-    const all = { ...(s.hooks || {}) };
-    const hookCmd = (sub) => [...cmd, 'hook', sub].map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(' ');
-    const put = (event, entry) => { all[event] = [...(all[event] || []).filter((g) => !(g.hooks || []).some(isOurs)), entry]; };
-    const wake = { hooks: [{ type: 'command', command: hookCmd('wake'), asyncRewake: true, timeout: 86400 }] };
-    put('SessionStart', wake);
-    put('Stop', wake);
-    put('UserPromptSubmit', { hooks: [{ type: 'command', command: hookCmd('prompt'), timeout: 5 }] });
-    s.hooks = all;
-    out.push({ file: '.claude/settings.local.json', json: s });
+    out.push({ file: '.claude/settings.local.json', json: mergeClaudeHooks(existing.settings, cmd) });
   }
 
   if (origins.length) {
@@ -97,11 +191,22 @@ export function globalConfigTarget({ agentId, home, env = {} }) {
   }
 }
 
-// Plan global MCP config updates for every detected agent CLI. Pure: caller
-// passes `installed` (from detectAgents) and `readFile(file) -> string | null`.
+// Plan global MCP + live-wake hook/extension updates for every detected agent
+// CLI. Pure: caller passes `installed` (from detectAgents) and
+// `readFile(file) -> string | null`.
 export function planGlobalAgentConfigs({ installed = [], home, env = {}, cmd, readFile = () => null }) {
   const out = [];
   const args = [...cmd.slice(1), 'mcp'];
+  const parseJson = (raw) => {
+    if (raw === null || !raw.trim()) return { ok: true, data: {} };
+    try {
+      const d = JSON.parse(raw);
+      if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, reason: 'existing JSON is not an object' };
+      return { ok: true, data: d };
+    } catch {
+      return { ok: false, reason: 'existing file is not valid JSON' };
+    }
+  };
   for (const a of installed) {
     const target = globalConfigTarget({ agentId: a.id, home, env });
     if (!target) continue;
@@ -111,29 +216,51 @@ export function planGlobalAgentConfigs({ installed = [], home, env = {}, cmd, re
       out.push({ agent: target.id, label: target.label, file: target.file, text, changed: text !== raw });
       continue;
     }
-    let data = {};
-    if (raw !== null && raw.trim()) {
-      try { data = JSON.parse(raw); } catch {
-        out.push({ agent: target.id, label: target.label, file: target.file, skipped: true, reason: 'existing file is not valid JSON' });
-        continue;
-      }
-      if (!data || typeof data !== 'object' || Array.isArray(data)) {
-        out.push({ agent: target.id, label: target.label, file: target.file, skipped: true, reason: 'existing JSON is not an object' });
-        continue;
-      }
-    }
-    if (target.id === 'claude') {
-      data = { ...data, mcpServers: { ...(data.mcpServers || {}), broizer: { type: 'stdio', command: cmd[0], args } } };
-    } else if (target.id === 'opencode') {
-      const mcp = { ...(data.mcp || {}) };
-      mcp.servers = { ...(mcp.servers || {}), broizer: { type: 'local', command: [...cmd, 'mcp'] } };
-      data = { ...data, mcp };
+    const parsed = parseJson(raw);
+    if (!parsed.ok) {
+      out.push({ agent: target.id, label: target.label, file: target.file, skipped: true, reason: parsed.reason });
     } else {
-      // pi (~/.pi/agent/mcp.json) and Antigravity (~/.gemini/config/mcp_config.json)
-      data = { ...data, mcpServers: { ...(data.mcpServers || {}), broizer: { command: cmd[0], args } } };
+      let data = parsed.data;
+      if (target.id === 'claude') {
+        data = { ...data, mcpServers: { ...(data.mcpServers || {}), broizer: { type: 'stdio', command: cmd[0], args } } };
+      } else if (target.id === 'opencode') {
+        const mcp = { ...(data.mcp || {}) };
+        mcp.servers = { ...(mcp.servers || {}), broizer: { type: 'local', command: [...cmd, 'mcp'] } };
+        data = { ...data, mcp };
+      } else {
+        data = { ...data, mcpServers: { ...(data.mcpServers || {}), broizer: { command: cmd[0], args } } };
+      }
+      const text = JSON.stringify(data, null, 2) + '\n';
+      out.push({ agent: target.id, label: target.label, file: target.file, json: data, text, changed: text !== raw });
     }
-    const text = JSON.stringify(data, null, 2) + '\n';
-    out.push({ agent: target.id, label: target.label, file: target.file, json: data, text, changed: text !== raw });
+
+    // Companion live-wake hooks / extensions so idle agents react immediately on Send.
+    if (target.id === 'claude') {
+      const sf = path.join(home, '.claude', 'settings.json');
+      const sRaw = readFile(sf);
+      const sp = parseJson(sRaw);
+      if (!sp.ok) out.push({ agent: 'claude', kind: 'wake', label: 'Claude Code wake hooks', file: sf, skipped: true, reason: sp.reason });
+      else {
+        const next = mergeClaudeHooks(sp.data, cmd);
+        const text = JSON.stringify(next, null, 2) + '\n';
+        out.push({ agent: 'claude', kind: 'wake', label: 'Claude Code wake hooks', file: sf, json: next, text, changed: text !== sRaw });
+      }
+    } else if (target.id === 'pi') {
+      const ef = path.join(home, '.pi', 'agent', 'extensions', 'broizer-wake.js');
+      const eRaw = readFile(ef);
+      const text = piWakeExtensionSource(cmd);
+      out.push({ agent: 'pi', kind: 'wake', label: 'pi live wake', file: ef, text, changed: text !== eRaw });
+    } else if (target.id === 'antigravity') {
+      const hf = path.join(home, '.gemini', 'config', 'hooks.json');
+      const hRaw = readFile(hf);
+      const hp = parseJson(hRaw);
+      if (!hp.ok) out.push({ agent: 'antigravity', kind: 'wake', label: 'Antigravity hook', file: hf, skipped: true, reason: hp.reason });
+      else {
+        const next = { ...hp.data, broizer: { PreInvocation: [{ type: 'command', command: hookCmdFor(cmd, 'agy'), timeout: 5 }] } };
+        const text = JSON.stringify(next, null, 2) + '\n';
+        out.push({ agent: 'antigravity', kind: 'wake', label: 'Antigravity hook', file: hf, json: next, text, changed: text !== hRaw });
+      }
+    }
   }
   return out;
 }
@@ -201,6 +328,37 @@ export function planRemoveGlobalAgentConfigs({ home, env = {}, readFile = () => 
     }
     out.push({ agent: target.id, label: target.label, file: target.file, json: data, text: changed ? JSON.stringify(data, null, 2) + '\n' : raw, changed });
   }
+
+  // Companion global wake hooks / extensions.
+  const claudeSettings = path.join(home, '.claude', 'settings.json');
+  const csRaw = readFile(claudeSettings);
+  if (csRaw !== null && csRaw.trim()) {
+    try {
+      const d = JSON.parse(csRaw);
+      const r = stripClaudeHooks(d);
+      if (r.changed) out.push({ agent: 'claude', kind: 'wake', label: 'Claude Code wake hooks', file: claudeSettings, json: r.settings, text: JSON.stringify(r.settings, null, 2) + '\n', changed: true });
+    } catch {
+      out.push({ agent: 'claude', kind: 'wake', label: 'Claude Code wake hooks', file: claudeSettings, skipped: true, reason: 'existing file is not valid JSON' });
+    }
+  }
+  const piExt = path.join(home, '.pi', 'agent', 'extensions', 'broizer-wake.js');
+  if (readFile(piExt) !== null) {
+    out.push({ agent: 'pi', kind: 'wake', label: 'pi live wake', file: piExt, remove: true, changed: true });
+  }
+  const agyHooks = path.join(home, '.gemini', 'config', 'hooks.json');
+  const ahRaw = readFile(agyHooks);
+  if (ahRaw !== null && ahRaw.trim()) {
+    try {
+      const d = JSON.parse(ahRaw);
+      if (d && typeof d === 'object' && !Array.isArray(d) && Object.prototype.hasOwnProperty.call(d, 'broizer')) {
+        const next = { ...d };
+        delete next.broizer;
+        out.push({ agent: 'antigravity', kind: 'wake', label: 'Antigravity hook', file: agyHooks, json: next, text: JSON.stringify(next, null, 2) + '\n', changed: true });
+      }
+    } catch {
+      out.push({ agent: 'antigravity', kind: 'wake', label: 'Antigravity hook', file: agyHooks, skipped: true, reason: 'existing file is not valid JSON' });
+    }
+  }
   return out;
 }
 
@@ -216,23 +374,10 @@ export function planRemoveProjectInit({ existing = {} }) {
     if (!restKeys.length && !Object.keys(mcpServers).length) out.push({ file: '.mcp.json', remove: true });
     else out.push({ file: '.mcp.json', json: { ...mcp, mcpServers } });
   }
-  const settings = existing.settings;
-  if (settings && typeof settings === 'object' && settings.hooks && typeof settings.hooks === 'object') {
-    let changed = false;
-    const nextHooks = {};
-    for (const [ev, list] of Object.entries(settings.hooks)) {
-      if (!Array.isArray(list)) { nextHooks[ev] = list; continue; }
-      const kept = list.filter((g) => !(g?.hooks || []).some(isOurs));
-      if (kept.length !== list.length) changed = true;
-      if (kept.length) nextHooks[ev] = kept;
-    }
-    if (changed) {
-      const next = { ...settings };
-      if (Object.keys(nextHooks).length) next.hooks = nextHooks;
-      else delete next.hooks;
-      if (!Object.keys(next).length) out.push({ file: '.claude/settings.local.json', remove: true });
-      else out.push({ file: '.claude/settings.local.json', json: next });
-    }
+  const stripped = stripClaudeHooks(existing.settings);
+  if (stripped.changed) {
+    if (!Object.keys(stripped.settings).length) out.push({ file: '.claude/settings.local.json', remove: true });
+    else out.push({ file: '.claude/settings.local.json', json: stripped.settings });
   }
   return out;
 }

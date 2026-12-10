@@ -271,7 +271,13 @@ export async function startDaemon(opts = {}) {
       let unconfiguredAgents = [];
       try {
         const mcp = doInspectMcp(installed);
-        unconfiguredAgents = (mcp?.plan || []).filter((g) => !g.skipped && g.changed).map(({ agent, label }) => ({ id: agent, label }));
+        const seen = new Set();
+        for (const g of (mcp?.plan || [])) {
+          if (g.skipped || !g.changed || seen.has(g.agent)) continue;
+          seen.add(g.agent);
+          const meta = installed.find((a) => a.id === g.agent);
+          unconfiguredAgents.push({ id: g.agent, label: meta ? meta.label : g.label });
+        }
       } catch {}
       send(res, 200, {
         origin: origin || null,

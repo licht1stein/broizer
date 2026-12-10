@@ -13,7 +13,8 @@ import { SubscribeRequestSchema, UnsubscribeRequestSchema, SetLevelRequestSchema
 import fs from 'node:fs';
 import { connectUnix } from './rpc.js';
 import * as P from './paths.js';
-import { TOOLS, UNTRUSTED, schemaOf, failure, notificationsFor, pinLine, pinRow, wakeText, replyLine, awaitingItem } from './core/tools.js';
+import { TOOLS, UNTRUSTED, schemaOf, failure, notificationsFor, pinLine, pinRow, wakeText, replyLine, awaitingItem, pushWakeMessage } from './core/tools.js';
+import { wakeClient } from './sys/wake.js';
 
 export { pinLine, UNTRUSTED, wakeText, replyLine, awaitingItem };
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -110,6 +111,13 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
       if (data.pins.length === 1) { event = 'pin.created'; data = { pin: data.pins[0] }; }
     }
     await notify(notificationsFor(event, data, { subscribed }));
+    if (stdio) {
+      const msg = pushWakeMessage(event, data);
+      if (msg) {
+        const client = agentLabel(lowLevel.getClientVersion()?.name);
+        wakeClient({ client, root, message: msg }).catch(() => {});
+      }
+    }
   }
 
   let stopping = false;
