@@ -435,15 +435,16 @@
     '@media (prefers-color-scheme:dark){.ui,.layer{--bg:#1c1c22;--bg2:#26262e;--fg:#f2f2f5;--muted:#9d9dab;--line:rgba(255,255,255,.10);--shadow:0 12px 34px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.35)}}',
     'button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}',
     'svg{width:18px;height:18px;display:block}',
-    /* control cluster: top right; collapses into a "broizer" pill */
-    '.cl{position:fixed;top:12px;right:12px;z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:calc(100vw - 24px);animation:down .35s cubic-bezier(.2,.9,.3,1.2)}',
-    '.tb{display:flex;align-items:center;gap:2px;padding:4px;border-radius:14px;background:var(--bg);box-shadow:var(--shadow);border:1px solid var(--line);pointer-events:auto}',
-    '.tb button{height:32px;min-width:32px;padding:0 9px;border-radius:10px;display:flex;align-items:center;gap:6px;color:var(--muted);transition:background .15s,color .15s}',
+    /* control cluster: bottom right by default, draggable anywhere (saved per origin); collapses into a "broizer" pill */
+    '.cl{position:fixed;bottom:14px;right:14px;z-index:2;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:8px;max-width:calc(100vw - 24px);animation:fade .25s ease}',
+    '.cl.at-top{flex-direction:column}.cl.at-left{align-items:flex-start}.cl.dragging{animation:none;user-select:none}',
+    '.tb{display:flex;align-items:center;gap:2px;padding:3px;border-radius:12px;background:var(--bg);box-shadow:var(--shadow);border:1px solid var(--line);pointer-events:auto}',
+    '.tb button{height:30px;min-width:30px;padding:0 8px;border-radius:9px;display:flex;align-items:center;gap:6px;color:var(--muted);transition:background .15s,color .15s}',
     '.tb button:hover{background:var(--bg2);color:var(--fg)}.tb button.on{background:var(--accent);color:#fff}',
-    '.tb .sep{width:1px;height:20px;background:var(--line);margin:0 4px}',
+    '.tb .sep{width:1px;height:18px;background:var(--line);margin:0 3px}',
     '.tb .count{font-weight:600;font-variant-numeric:tabular-nums}',
     '.tools{display:flex;align-items:center;gap:2px}.cl.collapsed .tools{display:none}',
-    '.tb button.pill{padding:0 8px 0 9px;gap:7px;color:var(--fg);font-weight:700;letter-spacing:.01em}.tb button.pill svg{width:14px;height:14px;color:var(--muted);transition:transform .2s}.cl.collapsed .pill svg{transform:rotate(180deg)}',
+    '.tb button.pill{padding:0 7px 0 8px;gap:6px;color:var(--fg);font-weight:700;letter-spacing:.01em;cursor:grab;touch-action:none}.cl.dragging .tb button.pill{cursor:grabbing}.tb button.pill svg{width:14px;height:14px;color:var(--muted);transition:transform .2s}.cl.collapsed .pill svg{transform:rotate(180deg)}',
     '.cl.collapsed.cm .tb button.pill{background:var(--accent);color:#fff}.cl.collapsed.cm .pill svg{color:#fff}',
     '.bdg{display:none;min-width:16px;height:16px;padding:0 4px;border-radius:8px;font-size:10px;font-weight:700;line-height:16px;text-align:center;color:#fff}.bdg.open{background:var(--accent)}.bdg.dr{background:var(--amber)}',
     '.cl.collapsed .bdg.show{display:inline-block}',
@@ -496,7 +497,7 @@
     '.preview{position:fixed;max-width:260px;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:none;animation:fade .15s ease}',
     '.preview b{display:block;font-size:12px;margin-bottom:2px}.preview .muted{color:var(--muted);font-size:12px}',
     /* panel */
-    '.panel{position:fixed;top:calc(var(--ch,44px) + 24px);right:12px;bottom:12px;width:340px;max-width:calc(100vw - 24px);background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;transform:translateX(calc(100% + 24px));transition:transform .3s cubic-bezier(.2,.9,.3,1);pointer-events:auto}',
+    '.panel{position:fixed;top:var(--pt,12px);right:12px;bottom:var(--pb,calc(var(--ch,44px) + 26px));width:340px;max-width:calc(100vw - 24px);background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;transform:translateX(calc(100% + 24px));transition:transform .3s cubic-bezier(.2,.9,.3,1);pointer-events:auto}',
     '.panel.open{transform:none}',
     '.ph{display:flex;align-items:center;gap:8px;padding:12px 10px 10px 16px}.ph h3{all:unset;flex:1;font-weight:700;font-size:15px}',
     '.seg{display:flex;margin:0 14px 8px;padding:3px;border-radius:10px;background:var(--bg2)}.seg button{flex:1;height:28px;border-radius:8px;color:var(--muted);font-weight:600}.seg button.on{background:var(--bg);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12)}',
@@ -537,7 +538,7 @@
     '<div class="panel"><div class="ph"><h3>Comments</h3><button class="ib pclose" title="Close">' + ICON.close + '</button></div>' +
     '<div class="seg"><button data-f="open" class="on">Open</button><button data-f="resolved">Resolved</button><button data-f="all">All</button></div><div class="list"></div></div>' +
     '<div class="cl"><div class="tb">' +
-    '<button class="pill" title="Collapse / expand broizer"><span class="dot" title="broizer daemon"></span><span class="pl">broizer</span><span class="agd" title="An agent is driving"></span><span class="bdg open" title="Open comments"></span><span class="bdg dr" title="Unsent drafts"></span>' + ICON.chev + '</button>' +
+    '<button class="pill" title="Click to collapse / expand \u00b7 drag to move"><span class="dot" title="broizer daemon"></span><span class="pl">broizer</span><span class="agd" title="An agent is driving"></span><span class="bdg open" title="Open comments"></span><span class="bdg dr" title="Unsent drafts"></span>' + ICON.chev + '</button>' +
     '<span class="minis"><button class="mini stop" title="Stop the agent"></button><button class="mini send"></button></span>' +
     '<span class="tools"><span class="sep"></span><button class="bc" title="Comment (C)">' + ICON.comment + '<span class="kbd">C</span></button>' +
     '<button class="bl" title="All comments">' + ICON.list + '<span class="count">0</span></button>' +
@@ -1074,6 +1075,70 @@
   // into a "broizer" pill (remembered per origin); the pill keeps a Stop button
   // while an agent drives and a Send N button while drafts wait.
   var COLLAPSE_KEY = 'broizer:collapsed';
+  var POS_KEY = 'broizer:pos';
+  var pos = { ax: 'right', ay: 'bottom', dx: 14, dy: 14 };
+  try {
+    var savedPos = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
+    if (savedPos && (savedPos.ax === 'left' || savedPos.ax === 'right') && (savedPos.ay === 'top' || savedPos.ay === 'bottom')) {
+      pos = { ax: savedPos.ax, ay: savedPos.ay, dx: Math.max(8, Number(savedPos.dx) || 14), dy: Math.max(8, Number(savedPos.dy) || 14) };
+    }
+  } catch (e) {}
+  function applyPos() {
+    var r = E.cl.getBoundingClientRect();
+    var maxX = Math.max(8, window.innerWidth - (r.width || 160) - 8);
+    var maxY = Math.max(8, window.innerHeight - (r.height || 40) - 8);
+    var dx = Math.min(Math.max(8, pos.dx), maxX);
+    var dy = Math.min(Math.max(8, pos.dy), maxY);
+    E.cl.style.left = pos.ax === 'left' ? dx + 'px' : 'auto';
+    E.cl.style.right = pos.ax === 'right' ? dx + 'px' : 'auto';
+    E.cl.style.top = pos.ay === 'top' ? dy + 'px' : 'auto';
+    E.cl.style.bottom = pos.ay === 'bottom' ? dy + 'px' : 'auto';
+    E.cl.classList.toggle('at-top', pos.ay === 'top');
+    E.cl.classList.toggle('at-left', pos.ax === 'left');
+    E.ui.style.setProperty('--pt', pos.ax === 'right' && pos.ay === 'top' ? 'calc(var(--ch, 44px) + ' + (dy + 12) + 'px)' : '12px');
+    E.ui.style.setProperty('--pb', pos.ax === 'right' && pos.ay === 'bottom' ? 'calc(var(--ch, 44px) + ' + (dy + 12) + 'px)' : '12px');
+  }
+  var suppressPillClick = false;
+  E.pill.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    var sx = e.clientX, sy = e.clientY, r = E.cl.getBoundingClientRect(), moved = false;
+    var onMove = function (ev) {
+      var mx = ev.clientX - sx, my = ev.clientY - sy;
+      if (!moved && Math.hypot(mx, my) < 5) return;
+      if (!moved) { moved = true; E.cl.classList.add('dragging'); }
+      var cr = E.cl.getBoundingClientRect();
+      var left = Math.min(Math.max(8, r.left + mx), Math.max(8, window.innerWidth - cr.width - 8));
+      var top = Math.min(Math.max(8, r.top + my), Math.max(8, window.innerHeight - cr.height - 8));
+      E.cl.style.left = left + 'px'; E.cl.style.right = 'auto';
+      E.cl.style.top = top + 'px'; E.cl.style.bottom = 'auto';
+      E.cl.classList.toggle('at-top', top + cr.height / 2 < window.innerHeight / 2);
+      E.cl.classList.toggle('at-left', left + cr.width / 2 < window.innerWidth / 2);
+    };
+    var onUp = function () {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+      if (!moved) return;
+      E.cl.classList.remove('dragging');
+      suppressPillClick = true;
+      setTimeout(function () { suppressPillClick = false; }, 0);
+      var cr = E.cl.getBoundingClientRect();
+      var ax = cr.left + cr.width / 2 < window.innerWidth / 2 ? 'left' : 'right';
+      var ay = cr.top + cr.height / 2 < window.innerHeight / 2 ? 'top' : 'bottom';
+      pos = {
+        ax: ax,
+        ay: ay,
+        dx: Math.round(ax === 'left' ? cr.left : window.innerWidth - cr.right),
+        dy: Math.round(ay === 'top' ? cr.top : window.innerHeight - cr.bottom)
+      };
+      try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (err) {}
+      applyPos();
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+  });
+  window.addEventListener('resize', applyPos);
   var tipDone = function () { try { return localStorage.getItem('broizer:tip') === '1'; } catch (e) { return true; } };
   ui.hidden = false;
   try { ui.hidden = localStorage.getItem('broizer:markers') === 'hidden'; } catch (e) {}
@@ -1128,7 +1193,7 @@
     var h = E.cl.offsetHeight;
     if (h) E.ui.style.setProperty('--ch', h + 'px');
   }
-  E.pill.addEventListener('click', function () { setCollapsed(!collapsed); });
+  E.pill.addEventListener('click', function () { if (suppressPillClick) return; setCollapsed(!collapsed); });
   E.dk.addEventListener('click', function () { ui.confirm = false; updateCluster(); });
   E.dd.addEventListener('click', function () { if (ui.confirm) discardDrafts(); else { ui.confirm = true; updateCluster(); } });
   E.send.addEventListener('click', sendDrafts);
@@ -1151,6 +1216,7 @@
   window.addEventListener('beforeunload', function (e) { if (ready().length) { e.preventDefault(); e.returnValue = ''; } });
   if (typeof ResizeObserver === 'function') new ResizeObserver(function () { var h = E.cl.offsetHeight; if (h) E.ui.style.setProperty('--ch', h + 'px'); }).observe(E.cl);
   setCollapsed(collapsed, false);
+  applyPos();
   var typing = function (t) { return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {

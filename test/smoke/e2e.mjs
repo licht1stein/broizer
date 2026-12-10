@@ -134,7 +134,7 @@ async function main() {
   const rect = (n) => ui(`rect(${JSON.stringify(n)})`);
   const clickOn = async (n) => { const r = await rect(n); assert.ok(r && r.visible, `${n} is visible`); await page.click(r.cx, r.cy); await sleep(150); };
   const cl = await rect('cluster');
-  assert.ok(cl.x + cl.width > 1280 - 30 && cl.y < 20, 'the cluster sits in the top-right corner');
+  assert.ok(cl.x + cl.width > 1280 - 30 && cl.y + cl.height > 800 - 30, 'the cluster sits in the bottom-right corner by default');
   await shot(page, 'cluster-expanded.png');
   await clickOn('pill');
   assert.equal(await ui('isCollapsed()'), true);
@@ -346,7 +346,7 @@ async function main() {
   assert.ok(img && img.data.length > 1000);
   if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'agent-driving.png'), Buffer.from(img.data, 'base64'));
   // the cluster never blocks the agent's own clicks, expanded or collapsed
-  await A.call('browser', { action: 'eval', code: `(() => { document.body.insertAdjacentHTML('beforeend', '<button id="under" style="position:fixed;top:14px;right:14px;z-index:1;width:84px;height:28px" onclick="window.__hits=(window.__hits||0)+1">Under it</button>'); return 1; })()` });
+  await A.call('browser', { action: 'eval', code: `(() => { document.body.insertAdjacentHTML('beforeend', '<button id="under" style="position:fixed;bottom:14px;right:14px;z-index:1;width:84px;height:28px" onclick="window.__hits=(window.__hits||0)+1">Under it</button>'); return 1; })()` });
   await A.call('browser', { action: 'click', text: 'Under it' });
   await A.call('browser', { action: 'eval', code: 'window.__broizer.ui.collapse(true)' });
   assert.match((await A.call('browser', { action: 'eval', code: 'JSON.stringify(window.__broizer.ui.rect("stop"))' })).text, /"visible":true/, 'Stop is on the collapsed pill while the agent drives');
