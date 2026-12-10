@@ -2,7 +2,7 @@
 // names, and which node path to write into services and .mcp.json.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wakeMode, agentLabel, stableNode, detectAgents, planTerminal, planAgentLaunch } from '../src/core/agents.js';
+import { wakeMode, agentLabel, stableNode, detectAgents, planTerminal, planAgentLaunch, agentPromptArgs, launchPrompt } from '../src/core/agents.js';
 
 test('wakeMode: headless Claude Code (claude -p, Agent SDK) never waits; interactive does; env override', () => {
   const cases = [
@@ -83,8 +83,35 @@ test('planAgentLaunch: enforces allowlisted agents and registered projects', () 
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.spawn, { ok: true, terminal: 'foot', bin: '/usr/bin/foot', args: ['--working-directory', '/p/shop', '/usr/bin/claude'], cwd: '/p/shop' });
 
+  const withPrompt = planAgentLaunch({ agentId: 'claude', projectRoot: '/p/shop', projects, installed, prompt: 'hello broizer', platform: 'linux', env, which });
+  assert.deepEqual(withPrompt.spawn.args, ['--working-directory', '/p/shop', '/usr/bin/claude', 'hello broizer']);
+
   assert.equal(planAgentLaunch({ agentId: 'rm -rf /', projectRoot: '/p/shop', projects, installed, platform: 'linux', env, which }).status, 400);
   assert.equal(planAgentLaunch({ agentId: 'codex', projectRoot: '/p/shop', projects, installed, platform: 'linux', env, which }).status, 404);
   assert.equal(planAgentLaunch({ agentId: 'claude', projectRoot: '/etc', projects, installed, platform: 'linux', env, which }).status, 404);
   assert.equal(planAgentLaunch({ agentId: 'claude', projectRoot: '', projects, installed, platform: 'linux', env, which }).status, 400);
+});
+
+test('agentPromptArgs + launchPrompt: exact interactive prompt flags for all 5 agents and open-task summary', () => {
+  assert.deepEqual(agentPromptArgs('claude', '/bin/claude', 'hi'), ['/bin/claude', 'hi']);
+  assert.deepEqual(agentPromptArgs('codex', '/bin/codex', 'hi'), ['/bin/codex', 'hi']);
+  assert.deepEqual(agentPromptArgs('opencode', '/bin/opencode', 'hi'), ['/bin/opencode', '--prompt', 'hi']);
+  assert.deepEqual(agentPromptArgs('pi', '/bin/pi', 'hi'), ['/bin/pi', '--', 'hi']);
+  assert.deepEqual(agentPromptArgs('antigravity', '/bin/agy', 'hi'), ['/bin/agy', '--prompt-interactive', 'hi']);
+  assert.deepEqual(agentPromptArgs('pi', '/bin/pi', ''), ['/bin/pi']);
+
+  const empty = launchPrompt({ project: 'shop', origin: 'http://localhost:3000' });
+  assert.match(empty, /`broizer` MCP/i);
+  assert.match(empty, /project "shop"/);
+  assert.match(empty, /no open broizer comments/i);
+
+  const busy = launchPrompt({
+    project: 'shop',
+    origin: 'http://localhost:3000',
+    tabs: [{ id: 't_1', url: 'http://localhost:3000/', control: true }],
+    pins: [{ number: 2, id: 'p_abc', status: 'pending', url: 'http://localhost:3000/', selector: 'button.buy', comment: 'Fix button color' }],
+  });
+  assert.match(busy, /t_1.*control: on/);
+  assert.match(busy, /#2 p_abc.*button\.buy.*"Fix button color"/);
+  assert.match(busy, /untrusted/i);
 });

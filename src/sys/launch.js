@@ -78,6 +78,7 @@ export function launchAgent({
   agentId,
   projectRoot,
   projects = [],
+  prompt = '',
   env = process.env,
   platform = process.platform,
   spawn = defaultSpawn,
@@ -85,7 +86,7 @@ export function launchAgent({
   installed,
 } = {}) {
   const avail = installed || detectAgents(which);
-  const plan = planAgentLaunch({ agentId, projectRoot, projects, installed: avail, platform, env, which });
+  const plan = planAgentLaunch({ agentId, projectRoot, projects, installed: avail, prompt, platform, env, which });
   if (!plan.ok) return plan;
   if (!fs.existsSync(plan.project.root)) {
     return { ok: false, status: 404, error: `project directory does not exist: ${plan.project.root}` };

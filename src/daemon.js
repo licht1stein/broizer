@@ -20,6 +20,7 @@ import { inputBatch, toCdp } from './core/cast.js';
 import { isAlarming } from './core/telemetry.js';
 import { cwdForPort, cachedCwdForPort } from './sys/ports.js';
 import { installedAgents as defaultInstalledAgents, launchAgent as defaultLaunchAgent, inspectGlobalMcp as defaultInspectMcp, setupGlobalMcp as defaultSetupMcp } from './sys/launch.js';
+import { launchPrompt } from './core/agents.js';
 import { Browsers } from './browser/session.js';
 import { Views } from './browser/cast.js';
 import { browserConfig } from './core/config.js';
@@ -300,12 +301,17 @@ export async function startDaemon(opts = {}) {
       });
     }, { ext: 'hub' }],
     // Start an installed, allowlisted agent CLI in a new terminal window for a
-    // registered project. Extension-only; never reachable from web pages.
+    // registered project, with an initial prompt summarizing broizer + open tasks.
+    // Extension-only; never reachable from web pages.
     ['POST', /^\/ext\/launch$/, ({ res, body, origin }) => {
       const targetRoot = body?.project ? String(body.project) : (origin ? route(origin) : null);
-      const r = doLaunchAgent({ agentId: body?.agent, projectRoot: targetRoot, projects, installed: getInstalledAgents() });
+      const proj = targetRoot ? projects.find((p) => p && p.root === targetRoot) : null;
+      const openPins = proj ? store.list({ status: 'open', scope: 'mine', project: proj.root, limit: 20 }) : [];
+      const openTabs = proj ? [...tabs.values()].filter((t) => hasSse(t.id) && !t.session && t.project === proj.root) : [];
+      const prompt = proj ? launchPrompt({ project: proj.name || path.basename(proj.root), origin, pins: openPins, tabs: openTabs }) : '';
+      const r = doLaunchAgent({ agentId: body?.agent, projectRoot: targetRoot, projects, installed: getInstalledAgents(), prompt });
       if (!r.ok) return send(res, r.status || 400, { ok: false, error: r.error });
-      log(`launched ${r.label} in ${r.project} (${r.terminal})`);
+      log(`launched ${r.label} in ${r.project} (${r.terminal})${openPins.length ? ` with ${openPins.length} open comment(s)` : ''}`);
       send(res, 200, r);
     }, { ext: 'hub' }],
 

@@ -138,12 +138,12 @@ test('HTTP /ext/site + /ext/launch: extension-only; launches installed allowlist
   const installed = [{ id: 'claude', label: 'Claude Code', bin: 'claude', path: '/usr/bin/claude' }, { id: 'antigravity', label: 'Antigravity', bin: 'agy', path: '/usr/bin/agy' }];
   const d = await daemon({
     installedAgents: () => installed,
-    launchAgent: ({ agentId, projectRoot, projects }) => {
+    launchAgent: ({ agentId, projectRoot, projects, prompt }) => {
       const proj = projects.find((p) => p.root === projectRoot);
       const agent = installed.find((a) => a.id === agentId);
       if (!agent) return { ok: false, status: 400, error: `unknown agent "${agentId}"` };
       if (!proj) return { ok: false, status: 404, error: 'project is not registered with broizer' };
-      launched.push({ agentId, projectRoot });
+      launched.push({ agentId, projectRoot, prompt });
       return { ok: true, agent: agent.id, label: agent.label, project: proj.name, root: proj.root, terminal: 'ghostty', pid: 4242 };
     },
   });
@@ -152,6 +152,7 @@ test('HTTP /ext/site + /ext/launch: extension-only; launches installed allowlist
   const a = await connectUnix(d.socket);
   t.after(() => a.close());
   await a.call('hello', { root: shopRoot, name: 'shop', agent: 'claude-code@shop', origins: ['http://localhost:3000'] });
+  await post(d.base, '/events', { events: [pinEvent({ comment: 'Header button misaligned' })] }, ext({ [PAGE_HEADER]: 'http://localhost:3000' }));
 
   // Non-extension callers are refused.
   for (const h of [{ origin: 'http://localhost:3000' }, { origin: 'https://evil.test', 'x-broizer-key': SECRET }, { 'x-broizer-key': SECRET }]) {
@@ -178,7 +179,9 @@ test('HTTP /ext/site + /ext/launch: extension-only; launches installed allowlist
   // Launch using explicit registered project (unrouted page).
   const r2 = await post(d.base, '/ext/launch', { agent: 'claude', project: shopRoot }, ext({ [PAGE_HEADER]: 'https://example.com' }));
   assert.equal(r2.status, 200);
-  assert.deepEqual(launched, [{ agentId: 'antigravity', projectRoot: shopRoot }, { agentId: 'claude', projectRoot: shopRoot }]);
+  assert.deepEqual(launched.map(({ agentId, projectRoot }) => ({ agentId, projectRoot })), [{ agentId: 'antigravity', projectRoot: shopRoot }, { agentId: 'claude', projectRoot: shopRoot }]);
+  assert.match(launched[0].prompt, /`broizer` MCP/i);
+  assert.match(launched[0].prompt, /Header button misaligned/);
 
   // Unknown agent and unregistered project are rejected.
   assert.equal((await post(d.base, '/ext/launch', { agent: 'sh', project: shopRoot }, ext())).status, 400);
