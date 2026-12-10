@@ -185,6 +185,39 @@ test('HTTP /ext/site + /ext/launch: extension-only; launches installed allowlist
   assert.equal((await post(d.base, '/ext/launch', { agent: 'claude', project: '/tmp/unregistered' }, ext())).status, 404);
 });
 
+test('HTTP /ext/setup-mcp: extension-only; reports unconfigured agents and writes MCP configs on click', async (t) => {
+  let done = false;
+  const installed = [{ id: 'claude', label: 'Claude Code', bin: 'claude', path: '/usr/bin/claude' }, { id: 'pi', label: 'pi', bin: 'pi', path: '/usr/bin/pi' }];
+  const d = await daemon({
+    installedAgents: () => installed,
+    inspectMcp: () => ({
+      plan: [
+        { agent: 'claude', label: 'Claude Code', file: '/h/.claude.json', changed: !done },
+        { agent: 'pi', label: 'pi', file: '/h/.pi/agent/mcp.json', changed: false },
+      ],
+    }),
+    setupMcp: () => {
+      done = true;
+      return { ok: true, configured: [{ id: 'claude', label: 'Claude Code' }], already: [{ id: 'pi', label: 'pi' }], skipped: [] };
+    },
+  });
+  t.after(() => d.close());
+
+  for (const h of [{ origin: 'http://localhost:3000' }, { origin: 'https://evil.test', 'x-broizer-key': SECRET }, { 'x-broizer-key': SECRET }]) {
+    assert.equal((await post(d.base, '/ext/setup-mcp', {}, h)).status, 403, JSON.stringify(h));
+  }
+
+  const before = await (await fetch(d.base + '/ext/site', { headers: { 'x-broizer-key': TOKEN } })).json();
+  assert.deepEqual(before.unconfiguredAgents, [{ id: 'claude', label: 'Claude Code' }]);
+
+  const setup = await post(d.base, '/ext/setup-mcp', {}, ext());
+  assert.equal(setup.status, 200);
+  assert.deepEqual(setup.body.configured, [{ id: 'claude', label: 'Claude Code' }]);
+
+  const after = await (await fetch(d.base + '/ext/site', { headers: { 'x-broizer-key': TOKEN } })).json();
+  assert.deepEqual(after.unconfiguredAgents, []);
+});
+
 // The hub: one stream for all the extension's tabs.
 function hub(d) {
   const got = [];
@@ -306,7 +339,7 @@ test('logic: the site switch', () => {
 
 test('logic: a content script reaches only the routes t.js uses', () => {
   for (const [m, p] of [['POST', '/events'], ['GET', '/pins'], ['POST', '/pins/p_abc123/reply'], ['POST', '/tabs/t_lx9a1b2c3'], ['POST', '/cmd/c_x1']]) assert.ok(L.pageRouteAllowed(m, p), p);
-  for (const [m, p] of [['POST', '/ext/pair'], ['GET', '/ext/live'], ['POST', '/ext/watch'], ['POST', '/ext/launch'], ['POST', '/ticket'], ['GET', '/live'], ['POST', '/sessions/shop/stop'], ['GET', '/'], ['POST', '/pins/p_1/delete'], ['GET', '/events'], ['POST', '/events/../ext/pair']]) assert.ok(!L.pageRouteAllowed(m, p), p);
+  for (const [m, p] of [['POST', '/ext/pair'], ['GET', '/ext/live'], ['POST', '/ext/watch'], ['POST', '/ext/launch'], ['POST', '/ext/setup-mcp'], ['POST', '/ticket'], ['GET', '/live'], ['POST', '/sessions/shop/stop'], ['GET', '/'], ['POST', '/pins/p_1/delete'], ['GET', '/events'], ['POST', '/events/../ext/pair']]) assert.ok(!L.pageRouteAllowed(m, p), p);
 });
 
 test('logic: badge counts open comments on this page', () => {
@@ -348,6 +381,29 @@ test('logic: keys and typing as CDP input events', () => {
   assert.deepEqual(typed.filter((e) => e.type === 'keyDown').map((e) => e.text), ['H', 'i', '!', '\r']);
   assert.equal(typed.find((e) => e.key === 'H').code, 'KeyH');
   assert.deepEqual(L.clickEvents(10, 20).map((e) => e.type), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+});
+
+test('logic: typingDelays imitates a 90+ WPM human typist with variable cadence and a cap on long text', () => {
+  assert.deepEqual(L.typingDelays(''), []);
+  assert.deepEqual(L.typingDelays('a'), [0]);
+  // Deterministic PRNG for reproducible rhythm checks.
+  let seed = 42;
+  const rng = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0x100000000);
+  const sample = 'Hello world! Checking that fluent typing feels natural and lively.';
+  const delays = L.typingDelays(sample, { rng });
+  assert.equal(delays.length, sample.length);
+  assert.equal(delays[0], 0);
+  const totalMs = delays.reduce((a, b) => a + b, 0);
+  const wpm = (sample.length / 5) / (totalMs / 60000);
+  assert.ok(wpm >= 90 && wpm <= 150, `expected 90-150 WPM, got ${wpm.toFixed(1)} WPM (${totalMs} ms)`);
+  assert.ok(new Set(delays.slice(1)).size > 10, 'intervals vary between letters');
+  // Double letters are quicker than punctuation transitions (same constant rng).
+  const flat = () => 0.5;
+  assert.ok(L.typingDelays('ll', { rng: flat })[1] < L.typingDelays('a.', { rng: flat })[1]);
+  // Long paragraphs stay capped within maxTotalMs so live commands never time out.
+  const longText = 'word '.repeat(80);
+  const longTotal = L.typingDelays(longText, { rng, maxTotalMs: 5000 }).reduce((a, b) => a + b, 0);
+  assert.ok(longTotal <= 5100, `long text exceeded cap: ${longTotal} ms`);
 });
 
 test('logic: eval keeps the live-tab contract (expression or function, awaited, JSON)', async () => {

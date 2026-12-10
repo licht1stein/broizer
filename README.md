@@ -120,8 +120,8 @@ Requires Node 20+ on macOS or Linux. Install from GitHub or from a clone:
 
 ```bash
 npm i -g github:licht1stein/broizer        # or: git clone … && cd broizer && npm i && npm link
-broizer install                            # login service (systemd user unit / launchd agent)
-broizer install --browser                  # optional: Playwright for agent browser control
+broizer setup                              # installs/starts the daemon AND registers MCP globally for all detected agents
+broizer setup --browser                    # optional: also sets up Playwright for browser control
 ```
 
 With Nix: `nix profile install github:licht1stein/broizer` (Playwright and, on

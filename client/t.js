@@ -1370,6 +1370,32 @@
   }
   var editable = function (n) { return n.isContentEditable || n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && !/^(checkbox|radio|file|range|color|submit|button|reset|image)$/i.test(n.type || '')); };
   function selectAll(n) { try { if (n.select) n.select(); else { var r = document.createRange(); r.selectNodeContents(n); var s = getSelection(); s.removeAllRanges(); s.addRange(r); } } catch (e) {} }
+  function typingDelays(chars) {
+    var raw = [0], total = 0;
+    for (var i = 1; i < chars.length; i++) {
+      var ch = chars[i], prev = chars[i - 1], jitter = (Math.random() + Math.random()) / 2;
+      var ms = 62 + jitter * 76;
+      if (ch === prev) ms *= 0.72;
+      else if (ch === ' ') ms += 14 + Math.random() * 24;
+      else if (/[.,!?;:\n]/.test(ch)) ms += 24 + Math.random() * 44;
+      else if (/[a-z]/.test(prev) && /[A-Z0-9@#$%^&*()_+\-=[\]{}|\\/<>]/.test(ch)) ms += 12 + Math.random() * 22;
+      if (Math.random() < 0.06) ms += 35 + Math.random() * 55;
+      raw.push(ms); total += ms;
+    }
+    var scale = total > 7000 ? 7000 / total : 1;
+    return raw.map(function (ms, idx) { return idx === 0 ? 0 : Math.max(1, Math.round(ms * scale)); });
+  }
+  function typeSynthetic(n, str, replace) {
+    var chars = Array.from(String(str || '')), delays = typingDelays(chars);
+    if (replace) setValue(n, '');
+    return chars.reduce(function (p, ch, idx) {
+      return p.then(function () { return delays[idx] > 0 ? sleep(delays[idx]) : null; }).then(function () {
+        n.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+        if ('value' in n) setValue(n, (n.value || '') + ch);
+        n.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+      });
+    }, Promise.resolve());
+  }
   var enter = function (n) { return real(null, 'press', { key: 'Enter' }).then(function (r) { if (r === null) key(n, 'Enter'); }); };
   var CMDS = {
     snapshot: function () { return snapshot(); },
@@ -1393,7 +1419,9 @@
         if (!editable(n) || !(T && T.input)) return null;
         selectAll(n); // typing replaces what is there
         return real(null, 'fill', { text: text });
-      }).then(function (r) { if (r === null) setValue(n, text); if (a.submit) return enter(n); }).then(function () { return sleep(100).then(snapshot); });
+      }).then(function (r) {
+        if (r === null) return editable(n) ? typeSynthetic(n, text, true) : setValue(n, text);
+      }).then(function () { if (a.submit) return enter(n); }).then(function () { return sleep(100).then(snapshot); });
     },
     type: function (a, ag) {
       var hasTarget = !!(a.ref || a.selector || a.label || a.placeholder || a.role || a.name);
@@ -1402,9 +1430,8 @@
         n.focus && n.focus();
         return real(null, 'type', { text: String(a.text || '') });
       }).then(function (r) {
-        if (r === null) String(a.text || '').split('').forEach(function (ch) { n.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true })); if ('value' in n) setValue(n, (n.value || '') + ch); n.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true })); });
-        if (a.submit) return enter(n);
-      }).then(function () { return sleep(100).then(snapshot); });
+        if (r === null) return typeSynthetic(n, String(a.text || ''), false);
+      }).then(function () { if (a.submit) return enter(n); }).then(function () { return sleep(100).then(snapshot); });
     },
     press: function (a) { return real(null, 'press', { key: String(a.key || 'Enter') }).then(function (r) { if (r === null) key(document.activeElement || document.body, String(a.key || 'Enter')); return sleep(100).then(snapshot); }); },
     // a <select> is set, not clicked (its popup is native UI; Playwright does the same)

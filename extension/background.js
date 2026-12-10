@@ -285,6 +285,20 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 const cdp = (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function typeReal(tabId, text) {
+  const chars = [...String(text ?? '')];
+  const delays = L.typingDelays(chars);
+  for (let i = 0; i < chars.length; i++) {
+    if (delays[i] > 0) await sleep(delays[i]);
+    const ch = chars[i];
+    if (ch === '\n' || /^[\x20-\x7e]$/.test(ch)) {
+      for (const e of L.typeEvents(ch)) await cdp(tabId, 'Input.dispatchKeyEvent', e);
+    } else {
+      await cdp(tabId, 'Input.insertText', { text: ch });
+    }
+  }
+}
 // One real input step for the page's driving command (client/t.js `real`).
 // -> result, or null: no debugger (the page then uses synthetic events).
 async function realInput(p, c) {
@@ -296,10 +310,12 @@ async function realInput(p, c) {
     case 'click': for (const e of L.clickEvents(num(c.x), num(c.y))) await cdp(tabId, 'Input.dispatchMouseEvent', e); return true;
     case 'move': await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: num(c.x), y: num(c.y), button: 'none' }); return true;
     case 'fill':
-      if (c.text) await cdp(tabId, 'Input.insertText', { text: String(c.text) });
-      else for (const e of L.keyEvents('Delete')) await cdp(tabId, 'Input.dispatchKeyEvent', e);
+      for (const e of L.keyEvents('Backspace')) await cdp(tabId, 'Input.dispatchKeyEvent', e);
+      if (c.text) await typeReal(tabId, c.text);
       return true;
-    case 'type': for (const e of L.typeEvents(c.text)) await cdp(tabId, 'Input.dispatchKeyEvent', e); return true;
+    case 'type':
+      await typeReal(tabId, c.text);
+      return true;
     case 'press': for (const e of L.keyEvents(c.key)) await cdp(tabId, 'Input.dispatchKeyEvent', e); return true;
     case 'eval': {
       const r = await cdp(tabId, 'Runtime.evaluate', { expression: L.evalExpression(c.code), awaitPromise: true, returnByValue: true, userGesture: true });
@@ -352,6 +368,7 @@ async function onMessage(m, sender) {
     case 'popup': return fromPage ? null : popup(m.tab, !!m.start);
     case 'start': return fromPage ? null : startTab(m.tab);
     case 'launch': return fromPage ? null : launchAgent(m);
+    case 'setupMcp': return fromPage ? null : setupMcp();
     case 'site': return fromPage ? null : setSite(m.origin, m.pref);
     case 'control': return fromPage ? null : control(m.tabId, !!m.on);
     case 'settings': return fromPage ? null : settings(m);
@@ -428,15 +445,24 @@ async function launchAgent(m) {
   }
 }
 
+async function setupMcp() {
+  try {
+    const r = await daemon('/ext/setup-mcp', { method: 'POST', body: {} });
+    return { ok: r.ok, status: r.status, ...r.json };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
 async function popup(tab, start) {
   const url = tab?.url || '';
   const origin = L.originOf(url);
-  const out = { base: S.base, port: S.port, origin, local: origin ? L.isLocal(origin) : false, canRun: L.canRun(url), incognito: !!tab?.incognito, pref: origin ? S.sites[origin] : undefined, state: S.tabState.get(tab?.id) || null, lastAgent: S.lastAgent, projects: [], availableAgents: [] };
+  const out = { base: S.base, port: S.port, origin, local: origin ? L.isLocal(origin) : false, canRun: L.canRun(url), incognito: !!tab?.incognito, pref: origin ? S.sites[origin] : undefined, state: S.tabState.get(tab?.id) || null, lastAgent: S.lastAgent, projects: [], availableAgents: [], unconfiguredAgents: [] };
   out.daemon = await health();
   if (out.daemon.up) {
     try {
       const s = await site(origin && out.canRun ? origin : null);
-      Object.assign(out, { project: s.project, projectRoot: s.projectRoot || null, projects: s.projects || [], availableAgents: s.availableAgents || [], agents: s.agents || [], open: s.open || 0 });
+      Object.assign(out, { project: s.project, projectRoot: s.projectRoot || null, projects: s.projects || [], availableAgents: s.availableAgents || [], unconfiguredAgents: s.unconfiguredAgents || [], agents: s.agents || [], open: s.open || 0 });
     } catch (e) { out.daemon = { up: false, error: e.message }; }
   }
   if (start && L.popupAutoStart({ url, base: S.base, routed: !!out.project, state: out.state })) {

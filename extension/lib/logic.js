@@ -163,6 +163,30 @@ export function typeEvents(text) {
   return out;
 }
 
+// Per-character delays (ms before each character) imitating a fluent 90-125 WPM
+// human typist: triangular jitter, snappy double-letters, light pauses at word
+// boundaries and punctuation, and a total-time cap so long inputs never time out.
+export function typingDelays(text, { rng = Math.random, maxTotalMs = 7000 } = {}) {
+  const chars = Array.isArray(text) ? text : [...String(text ?? '')];
+  if (!chars.length) return [];
+  const raw = [0];
+  let total = 0;
+  for (let i = 1; i < chars.length; i++) {
+    const ch = chars[i], prev = chars[i - 1];
+    const jitter = (rng() + rng()) / 2; // centered triangular 0..1
+    let ms = 62 + jitter * 76; // ~100 ms mean (~120 WPM base)
+    if (ch === prev) ms *= 0.72;
+    else if (ch === ' ') ms += 14 + rng() * 24;
+    else if (/[.,!?;:\n]/.test(ch)) ms += 24 + rng() * 44;
+    else if (/[a-z]/.test(prev) && /[A-Z0-9@#$%^&*()_+\-=[\]{}|\\/<>]/.test(ch)) ms += 12 + rng() * 22;
+    if (rng() < 0.06) ms += 35 + rng() * 55;
+    raw.push(ms);
+    total += ms;
+  }
+  const scale = total > maxTotalMs ? maxTotalMs / total : 1;
+  return raw.map((ms, i) => (i === 0 ? 0 : Math.max(1, Math.round(ms * scale))));
+}
+
 export const clickEvents = (x, y) => [
   { type: 'mouseMoved', x, y, button: 'none' },
   { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 },

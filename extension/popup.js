@@ -10,6 +10,7 @@ const send = (m) => chrome.runtime.sendMessage(m);
 let tab = null;
 let st = null;
 let launchNote = null; // { ok, text }
+let mcpNote = null; // { ok, text }
 let chosenProject = null;
 let chosenAgent = null;
 
@@ -26,6 +27,18 @@ async function load(start) {
 }
 
 function copyable(cmd) { return `<pre title="Click to copy">${esc(cmd)}</pre>`; }
+
+function renderMcpSetup() {
+  if (!st.daemon.up) return '';
+  const missing = st.unconfiguredAgents || [];
+  if (!missing.length && !mcpNote) return '';
+  const names = missing.map((a) => a.label).join(', ');
+  const body = missing.length
+    ? `<p class="muted">broizer MCP is not added yet for ${esc(names)}.</p><p><button id="setup-mcp">Install MCP (${missing.length})</button></p>`
+    : '';
+  const msg = mcpNote ? `<p class="launch-msg ${mcpNote.ok ? 'ok' : 'warn'}">${esc(mcpNote.text)}</p>` : '';
+  return `<section><h2>MCP setup</h2>${body}${msg}</section>`;
+}
 
 function renderLauncher() {
   if (!st.daemon.up) return '';
@@ -62,8 +75,8 @@ function render() {
   $('#ver').textContent = st.daemon.up && st.daemon.version ? 'v' + st.daemon.version : '';
   const out = [];
   if (!st.daemon.up) {
-    out.push(`<section><h2>Daemon not running</h2><p>Nothing answers on <code>${esc(st.base)}</code>${st.daemon.error && !/nothing answers/.test(st.daemon.error) ? ` (${esc(st.daemon.error)})` : ''}. Start it in a terminal:</p>
-      ${copyable('broizer install')}<p class="muted">runs it now and at every login, or for this session only:</p>${copyable('broizer daemon')}
+    out.push(`<section><h2>Daemon not running</h2><p>Nothing answers on <code>${esc(st.base)}</code>${st.daemon.error && !/nothing answers/.test(st.daemon.error) ? ` (${esc(st.daemon.error)})` : ''}. Install the daemon and wire MCP for your agents in one command:</p>
+      ${copyable('npm i -g github:licht1stein/broizer && broizer setup')}<p class="muted">Already installed? Run <code>broizer setup</code> (or <code>broizer daemon</code> for this session only).</p>
       <p class="muted">Another port? Set it in <a href="#" class="opt">Options</a>.</p><p><button id="retry">Try again</button></p></section>`);
   }
   if (!st.canRun) {
@@ -78,6 +91,8 @@ function render() {
       : st.daemon.up ? `<p><button id="start-page" class="ghost">${st.project ? 'Start on this page' : 'Start on this page (inbox)'}</button></p>` : '';
     out.push(`<section><h2>This page</h2><div class="site">${esc(st.origin)}</div><div>Comments go to ${where}</div>${agents}${state}</section>`);
   }
+  const mcpSetup = renderMcpSetup();
+  if (mcpSetup) out.push(mcpSetup);
   const launcher = renderLauncher();
   if (launcher) out.push(launcher);
   if (st.canRun && st.origin !== new URL(st.base).origin) {
@@ -91,6 +106,7 @@ function render() {
   for (const pre of document.querySelectorAll('pre')) pre.addEventListener('click', () => navigator.clipboard.writeText(pre.textContent).then(() => { pre.title = 'Copied'; }));
   for (const a of document.querySelectorAll('.opt')) a.addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
   $('#retry')?.addEventListener('click', () => load(true));
+  $('#setup-mcp')?.addEventListener('click', onSetupMcp);
   $('#start-page')?.addEventListener('click', onStartPage);
   $('#project-pick')?.addEventListener('change', (e) => { chosenProject = e.target.value; });
   $('#agent-pick')?.addEventListener('change', (e) => { chosenAgent = e.target.value; });
@@ -102,6 +118,26 @@ function render() {
     if (r && r.ok) { st.control = r.control; st.attached = r.attached; }
     render();
   });
+}
+
+async function onSetupMcp(e) {
+  const btn = e.target;
+  btn.disabled = true;
+  btn.textContent = 'Installing…';
+  const r = await send({ type: 'setupMcp' });
+  if (r && r.ok) {
+    const added = (r.configured || []).map((a) => a.label);
+    const skipped = (r.skipped || []).map((a) => `${a.label} (${a.reason})`);
+    const parts = [];
+    if (added.length) parts.push(`Added MCP for ${added.join(', ')}. Restart them to pick it up.`);
+    else parts.push('All detected agents already have broizer MCP.');
+    if (skipped.length) parts.push(`Skipped: ${skipped.join(', ')}.`);
+    mcpNote = { ok: !skipped.length, text: parts.join(' ') };
+    await load(false);
+    return;
+  }
+  mcpNote = { ok: false, text: r?.error || 'Could not configure MCP' };
+  render();
 }
 
 async function onStartPage(e) {

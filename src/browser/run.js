@@ -4,7 +4,7 @@
 // target resolver, the session and a timeout; no other state lives here.
 import fs from 'node:fs';
 import path from 'node:path';
-import { targetOf, describeTarget } from '../core/actions.js';
+import { targetOf, describeTarget, typingDelays } from '../core/actions.js';
 
 // A target problem the agent can fix: answered with a fresh snapshot.
 export class ActionError extends Error {}
@@ -20,13 +20,32 @@ export const fmt = (v) => {
 };
 const clipOut = (s, max = 8000) => (s.length > max ? s.slice(0, max) + `\n… (${s.length - max} more chars)` : s);
 
+// Type char-by-char with a fluent 90-125 WPM human cadence when a human is watching.
+async function typeHuman(page, text) {
+  const chars = [...String(text ?? '')];
+  const delays = typingDelays(chars);
+  for (let i = 0; i < chars.length; i++) {
+    if (delays[i] > 0) await sleep(delays[i]);
+    if (chars[i] === '\n') await page.keyboard.press('Enter');
+    else await page.keyboard.type(chars[i]);
+  }
+}
+
+const HUMAN_TYPE_KIND = /^(text|search|email|password|url|tel|textarea|editable)$/;
+
 // Fill one element, whatever kind it is.
 async function setValue(ctx, loc, value) {
   const kind = await loc.evaluate((e) => (e.tagName === 'SELECT' ? 'select' : e.tagName === 'INPUT' ? (e.type || 'text').toLowerCase() : e.isContentEditable ? 'editable' : e.tagName.toLowerCase())).catch(() => 'text');
   if (kind === 'select') return loc.selectOption(value, { timeout: ctx.timeout });
   if (kind === 'checkbox' || kind === 'radio') return loc.setChecked(truthy(value), { timeout: ctx.timeout });
   if (kind === 'file') return loc.setInputFiles([].concat(value), { timeout: ctx.timeout });
-  return loc.fill(String(value ?? ''), { timeout: ctx.timeout });
+  const str = String(value ?? '');
+  if (!ctx.session?.headless && HUMAN_TYPE_KIND.test(kind)) {
+    await loc.fill('', { timeout: ctx.timeout });
+    if (str) await typeHuman(ctx.page, str);
+    return;
+  }
+  return loc.fill(str, { timeout: ctx.timeout });
 }
 
 // submit: true after filling. Enter submits from a text input, but not from a
@@ -117,8 +136,15 @@ export const RUN = {
 
   async type(ctx, a) {
     const t = targetOf(a);
-    if (t) await (await ctx.locate(t, 'type')).pressSequentially(String(a.text ?? ''), { timeout: ctx.timeout });
-    else await ctx.page.keyboard.type(String(a.text ?? ''));
+    const str = String(a.text ?? '');
+    if (!ctx.session?.headless) {
+      if (t) await (await ctx.locate(t, 'type')).focus({ timeout: ctx.timeout });
+      await typeHuman(ctx.page, str);
+    } else if (t) {
+      await (await ctx.locate(t, 'type')).pressSequentially(str, { timeout: ctx.timeout });
+    } else {
+      await ctx.page.keyboard.type(str);
+    }
     if (a.submit) await ctx.page.keyboard.press('Enter');
   },
 

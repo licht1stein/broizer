@@ -19,7 +19,7 @@ import { PAGE_HEADER, extensionIds, extensionToken, pairExtension, actingOrigin 
 import { inputBatch, toCdp } from './core/cast.js';
 import { isAlarming } from './core/telemetry.js';
 import { cwdForPort, cachedCwdForPort } from './sys/ports.js';
-import { installedAgents as defaultInstalledAgents, launchAgent as defaultLaunchAgent } from './sys/launch.js';
+import { installedAgents as defaultInstalledAgents, launchAgent as defaultLaunchAgent, inspectGlobalMcp as defaultInspectMcp, setupGlobalMcp as defaultSetupMcp } from './sys/launch.js';
 import { Browsers } from './browser/session.js';
 import { Views } from './browser/cast.js';
 import { browserConfig } from './core/config.js';
@@ -80,6 +80,8 @@ export async function startDaemon(opts = {}) {
   const cwdFor = cachedCwdForPort(opts.cwdForPort || cwdForPort, { now });
   const getInstalledAgents = opts.installedAgents || defaultInstalledAgents;
   const doLaunchAgent = opts.launchAgent || defaultLaunchAgent;
+  const doInspectMcp = opts.inspectMcp || ((a) => defaultInspectMcp({ installed: a }));
+  const doSetupMcp = opts.setupMcp || ((a) => defaultSetupMcp({ installed: a }));
   const agents = new Set(); // agent connections (role mcp)
   const tabs = new Map(); // tab id -> { id, origin, url, title, project, control, session }
   const sse = new Set(); // { origin, tab, send(msg), end() }: a page's /live stream, or a tab watched through the extension's hub
@@ -263,17 +265,38 @@ export async function startDaemon(opts = {}) {
         .filter((p) => p && p.root)
         .map((p) => ({ name: p.name || path.basename(p.root), root: p.root }))
         .sort((a, b) => a.name.localeCompare(b.name) || a.root.localeCompare(b.root));
-      const availableAgents = getInstalledAgents().map(({ id, label }) => ({ id, label }));
+      const installed = getInstalledAgents();
+      const availableAgents = installed.map(({ id, label }) => ({ id, label }));
+      let unconfiguredAgents = [];
+      try {
+        const mcp = doInspectMcp(installed);
+        unconfiguredAgents = (mcp?.plan || []).filter((g) => !g.skipped && g.changed).map(({ agent, label }) => ({ id: agent, label }));
+      } catch {}
       send(res, 200, {
         origin: origin || null,
         project: root ? projects.find((p) => p.root === root)?.name || path.basename(root) : null,
         projectRoot: root || null,
         projects: known,
         availableAgents,
+        unconfiguredAgents,
         agents: origin ? [...new Set(agentNames(root))] : [],
         open: origin ? store.list({ status: 'open', origin, limit: 1000 }).length : 0,
         version: VERSION,
         base: baseUrl,
+      });
+    }, { ext: 'hub' }],
+    // One-click MCP install from the extension popup: register broizer in the
+    // global MCP config of every detected coding agent. Extension-only.
+    ['POST', /^\/ext\/setup-mcp$/, ({ res }) => {
+      const r = doSetupMcp(getInstalledAgents());
+      if (!r?.ok) return send(res, r?.status || 500, { ok: false, error: r?.error || 'could not configure MCP' });
+      const names = (r.configured || []).map((x) => x.label);
+      if (names.length) log(`configured broizer MCP for ${names.join(', ')}`);
+      send(res, 200, {
+        ok: true,
+        configured: (r.configured || []).map(({ id, label }) => ({ id, label })),
+        already: (r.already || []).map(({ id, label }) => ({ id, label })),
+        skipped: (r.skipped || []).map(({ id, label, reason }) => ({ id, label, reason })),
       });
     }, { ext: 'hub' }],
     // Start an installed, allowlisted agent CLI in a new terminal window for a

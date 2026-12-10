@@ -152,6 +152,20 @@ test('install --dry-run prints the service definition', async () => {
   assert.match(r.out + r.err, /cli\.js daemon/);
 });
 
+test('setup --dry-run prints the service definition and detected MCP configs without writing them', async () => {
+  const fakeHome = tmpDir('tt-setup-home');
+  const binDir = tmpDir('tt-setup-bin');
+  for (const name of ['claude', 'pi', 'agy']) fs.writeFileSync(path.join(binDir, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const env = { HOME: fakeHome, XDG_CONFIG_HOME: path.join(fakeHome, '.config'), BROIZER_HOME: tmpDir('tt-setup-st'), PATH: `${binDir}:${path.dirname(process.execPath)}` };
+  const r = await run(['setup', '--dry-run', '--bare'], { env });
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out + r.err, process.platform === 'darwin' ? /<plist/ : /Restart=always/);
+  assert.match(r.err, /Claude Code.*would update/);
+  assert.match(r.err, /pi.*would update/);
+  assert.match(r.err, /Antigravity.*would update/);
+  assert.ok(!fs.existsSync(path.join(fakeHome, '.claude.json')), 'dry-run does not write global configs');
+});
+
 test('hooks: prompt adds open comments as context; wake exits 2 on a new comment', async (t) => {
   const root = project(tmpDir('tt-hook'), 'shop', { origins: ['http://localhost:3000'] });
   const d = await daemon();

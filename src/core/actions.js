@@ -112,3 +112,26 @@ export function check(action, a) {
 }
 
 export const toolDescription = () => ACTION_NAMES.map((n) => `${n}: ${ACTIONS[n].doc}`).join('; ');
+
+// Per-character delays (ms before each character) imitating a fluent 90-125 WPM
+// human typist for headed/live sessions.
+export function typingDelays(text, { rng = Math.random, maxTotalMs = 7000 } = {}) {
+  const chars = Array.isArray(text) ? text : [...String(text ?? '')];
+  if (!chars.length) return [];
+  const raw = [0];
+  let total = 0;
+  for (let i = 1; i < chars.length; i++) {
+    const ch = chars[i], prev = chars[i - 1];
+    const jitter = (rng() + rng()) / 2;
+    let ms = 62 + jitter * 76;
+    if (ch === prev) ms *= 0.72;
+    else if (ch === ' ') ms += 14 + rng() * 24;
+    else if (/[.,!?;:\n]/.test(ch)) ms += 24 + rng() * 44;
+    else if (/[a-z]/.test(prev) && /[A-Z0-9@#$%^&*()_+\-=[\]{}|\\/<>]/.test(ch)) ms += 12 + rng() * 22;
+    if (rng() < 0.06) ms += 35 + rng() * 55;
+    raw.push(ms);
+    total += ms;
+  }
+  const scale = total > maxTotalMs ? maxTotalMs / total : 1;
+  return raw.map((ms, i) => (i === 0 ? 0 : Math.max(1, Math.round(ms * scale))));
+}

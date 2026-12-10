@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as P from './paths.js';
 import { planInit, planGlobalAgentConfigs, planRemoveGlobalAgentConfigs, planRemoveProjectInit, initCommand } from './core/init.js';
 import { wakeMode, stableNode } from './core/agents.js';
-import { installedAgents } from './sys/launch.js';
+import { installedAgents, setupGlobalMcp } from './sys/launch.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, 'cli.js');
@@ -30,6 +30,8 @@ const HELP = `
   ${violet('◆')} ${bold('broizer')}  comment on any page, your coding agents pick it up
 
   ${bold('Setup')}
+    broizer setup [--browser]     one-shot setup: install/start the daemon service AND
+                                   register broizer MCP globally for all detected agents
     broizer install [--browser]   run the daemon as a login service (systemd / launchd);
                                    --browser also sets up Playwright for browser control
     broizer init [--bare]         in a project: write .mcp.json, Claude Code hooks, and
@@ -276,6 +278,26 @@ async function cmdInstall(args) {
   say(`\n  Open ${violet('http://127.0.0.1:' + P.port())} for the bookmarklet. In a project: ${bold('broizer init')}.\n`);
 }
 
+async function cmdSetup(args) {
+  const dry = !!flag(args, '--dry-run');
+  const bare = !!flag(args, '--bare');
+  const browser = !!flag(args, '--browser');
+  const installArgs = [...(dry ? ['--dry-run'] : []), ...(browser ? ['--browser'] : [])];
+  await cmdInstall(installArgs);
+  const r = setupGlobalMcp({ home: os.homedir(), env: process.env, bare, dry });
+  head('MCP setup');
+  if (!r.plan.length) {
+    row(dim('·'), 'no supported agent CLI found on PATH (claude, codex, opencode, pi, agy)');
+  } else {
+    for (const g of r.plan) {
+      if (g.skipped) row(yellow('!'), `${tilde(g.file)} ${dim(`(${g.label}: skipped — ${g.reason})`)}`);
+      else row(green('✓'), `${tilde(g.file)} ${dim(`(${g.label}${g.changed ? (dry ? ', would update' : '') : ', already set'})`)}`);
+    }
+  }
+  row('command', `${r.cmd.join(' ')} ${dim('(' + r.why + ')')}`);
+  say(`\n  Next: load the Chrome extension (${bold('broizer extension')}) or reload it if already installed.\n`);
+}
+
 function cmdUninstall() {
   head('uninstall');
   if (process.platform === 'linux' && fs.existsSync(UNIT)) {
@@ -464,6 +486,7 @@ try {
     await runShim({ agent: flag(args, '--agent'), onPin: flag(args, '--on-pin'), transport: new StdioServerTransport(), stdio: true });
   } else if (cmd === 'hook') await cmdHook(args);
   else if (cmd === 'init') cmdInit(args);
+  else if (cmd === 'setup') await cmdSetup(args);
   else if (cmd === 'install') await cmdInstall(args);
   else if (cmd === 'uninstall') cmdUninstall();
   else if (cmd === 'status') await cmdStatus();
