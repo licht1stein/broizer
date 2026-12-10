@@ -1274,6 +1274,62 @@
     if (!n || !n.isConnected) throw new Error('unknown or stale ref ' + r + '; take a new snapshot');
     return n;
   }
+  function matchStr(hay, needle, exact) {
+    var h = String(hay || '').replace(/\s+/g, ' ').trim();
+    var q = String(needle || '').replace(/\s+/g, ' ').trim();
+    if (!q) return false;
+    return exact ? h === q : h.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+  }
+  function targetEl(a, allowText) {
+    if (a.ref) return refEl(a.ref);
+    if (a.selector) {
+      var list = document.querySelectorAll(a.selector);
+      for (var i = 0; i < list.length; i++) if (!host.contains(list[i]) && visible(list[i])) return list[i];
+      throw new Error('no visible element matches selector ' + a.selector);
+    }
+    var exact = !!a.exact, want = a.label || a.placeholder || a.name || (allowText ? a.text : '');
+    if (a.role || want) {
+      var all = document.body ? document.body.querySelectorAll('*') : [];
+      var exactHit = null, subHit = null;
+      for (var j = 0; j < all.length; j++) {
+        var el = all[j];
+        if (host.contains(el) || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName) || !visible(el)) continue;
+        if (a.placeholder) {
+          if (matchStr(el.placeholder, a.placeholder, true)) { exactHit = el; break; }
+          if (!exact && !subHit && matchStr(el.placeholder, a.placeholder, false)) subHit = el;
+          continue;
+        }
+        var r = roleOf(el);
+        if (a.label) {
+          if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.isContentEditable) continue;
+          if (matchStr(nameOf(el), a.label, true)) { exactHit = el; break; }
+          if (!exact && !subHit && matchStr(nameOf(el), a.label, false)) subHit = el;
+          continue;
+        }
+        if (a.role) {
+          if (r !== a.role) continue;
+          if (!want) { exactHit = el; break; }
+          if (matchStr(nameOf(el), want, true)) { exactHit = el; break; }
+          if (!exact && !subHit && matchStr(nameOf(el), want, false)) subHit = el;
+          continue;
+        }
+        if (r && !/^(list|form|main|navigation)$/.test(r)) {
+          if (matchStr(nameOf(el), want, true)) { exactHit = el; break; }
+          if (!exact && !subHit && matchStr(nameOf(el), want, false)) subHit = el;
+        }
+      }
+      if (exactHit || subHit) return exactHit || subHit;
+      if (allowText && a.text) {
+        for (var k = 0; k < all.length; k++) {
+          var el2 = all[k];
+          if (host.contains(el2) || el2.firstElementChild || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el2.tagName) || !visible(el2)) continue;
+          if (matchStr(el2.textContent, a.text, exact)) return el2;
+        }
+      }
+      throw new Error('no visible element matching target; take a snapshot and pass ref');
+    }
+    throw new Error('target required (ref, text, label, role, placeholder or selector)');
+  }
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   function point(n, label, agent) {
     n.scrollIntoView({ block: 'center', inline: 'center' });
@@ -1317,10 +1373,21 @@
   var enter = function (n) { return real(null, 'press', { key: 'Enter' }).then(function (r) { if (r === null) key(n, 'Enter'); }); };
   var CMDS = {
     snapshot: function () { return snapshot(); },
-    click: function (a, ag) { var n = refEl(a.ref); return point(n, 'click', ag).then(function () { return real(n, 'click'); }).then(function (r) { if (r === null) { ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) { mouse(n, t); }); n.click(); if (n.focus) n.focus(); } return sleep(150).then(snapshot); }); },
-    hover: function (a, ag) { var n = refEl(a.ref); return point(n, 'hover', ag).then(function () { return real(n, 'move'); }).then(function (r) { if (r === null) ['pointerover', 'mouseover', 'mouseenter', 'mousemove'].forEach(function (t) { mouse(n, t); }); return snapshot(); }); },
+    text: function (a) {
+      var t = ((document.body && document.body.innerText) || '').trim();
+      if (a.grep) {
+        try {
+          var re = new RegExp(a.grep, 'i'), ls = t.split('\n'), keep = [], around = Number(a.around || 0);
+          for (var i = 0; i < ls.length; i++) if (re.test(ls[i])) for (var j = Math.max(0, i - around); j <= Math.min(ls.length - 1, i + around); j++) if (keep.indexOf(j) < 0) keep.push(j);
+          t = keep.map(function (idx) { return ls[idx]; }).join('\n');
+        } catch (e) {}
+      }
+      return t.slice(0, Number(a.max) || 6000);
+    },
+    click: function (a, ag) { var n = targetEl(a, true); return point(n, 'click', ag).then(function () { return real(n, 'click'); }).then(function (r) { if (r === null) { ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) { mouse(n, t); }); n.click(); if (n.focus) n.focus(); } return sleep(150).then(snapshot); }); },
+    hover: function (a, ag) { var n = targetEl(a, true); return point(n, 'hover', ag).then(function () { return real(n, 'move'); }).then(function (r) { if (r === null) ['pointerover', 'mouseover', 'mouseenter', 'mousemove'].forEach(function (t) { mouse(n, t); }); return snapshot(); }); },
     fill: function (a, ag) {
-      var n = refEl(a.ref), text = String(a.text || '');
+      var n = targetEl(a, false), text = String(a.text || '');
       return point(n, 'type', ag).then(function () {
         n.focus();
         if (!editable(n) || !(T && T.input)) return null;
@@ -1329,8 +1396,9 @@
       }).then(function (r) { if (r === null) setValue(n, text); if (a.submit) return enter(n); }).then(function () { return sleep(100).then(snapshot); });
     },
     type: function (a, ag) {
-      var n = a.ref ? refEl(a.ref) : document.activeElement || document.body;
-      return (a.ref ? point(n, 'type', ag) : Promise.resolve()).then(function () {
+      var hasTarget = !!(a.ref || a.selector || a.label || a.placeholder || a.role || a.name);
+      var n = hasTarget ? targetEl(a, false) : document.activeElement || document.body;
+      return (hasTarget ? point(n, 'type', ag) : Promise.resolve()).then(function () {
         n.focus && n.focus();
         return real(null, 'type', { text: String(a.text || '') });
       }).then(function (r) {
@@ -1340,10 +1408,12 @@
     },
     press: function (a) { return real(null, 'press', { key: String(a.key || 'Enter') }).then(function (r) { if (r === null) key(document.activeElement || document.body, String(a.key || 'Enter')); return sleep(100).then(snapshot); }); },
     // a <select> is set, not clicked (its popup is native UI; Playwright does the same)
-    select: function (a, ag) { var n = refEl(a.ref); return point(n, 'select', ag).then(function () { var v = [].concat(a.value)[0]; var opt = Array.prototype.find.call(n.options, function (o) { return o.value === v || o.textContent.trim() === v; }); setValue(n, opt ? opt.value : v); return snapshot(); }); },
+    select: function (a, ag) { var n = targetEl(a, false); return point(n, 'select', ag).then(function () { var v = [].concat(a.value)[0]; var opt = Array.prototype.find.call(n.options, function (o) { return o.value === v || o.textContent.trim() === v; }); setValue(n, opt ? opt.value : v); return snapshot(); }); },
     eval: function (a) { return real(null, 'eval', { code: String(a.code) }).then(function (r) { if (r !== null) return r; var f = new Function('return (' + a.code + ')')(); return Promise.resolve(typeof f === 'function' ? f() : f).then(function (v) { try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); } }); }); },
-    screenshot: function () { return real(null, 'screenshot', {}).then(function (r) { if (r === null) throw new Error('screenshots of your own tab need the broizer browser extension; use a Playwright session (omit "tab")'); return r; }); },
-    goto: function (a) { setTimeout(function () { location.href = a.url; }, 50); return 'navigating to ' + a.url + '; take a snapshot once it loads'; }
+    screenshot: function () { return real(null, 'screenshot', {}).then(function (r) { if (r === null) throw new Error('screenshots of your own tab need the broizer browser extension; use a Playwright session (pass session: "playwright")'); return r; }); },
+    goto: function (a) { if (a.url && a.url === location.href) return snapshot(); setTimeout(function () { location.href = a.url; }, 50); return 'navigating to ' + a.url + '; take a snapshot once it loads'; },
+    back: function () { setTimeout(function () { history.back(); }, 50); return 'going back; take a snapshot once it loads'; },
+    reload: function () { setTimeout(function () { location.reload(); }, 50); return 'reloading ' + location.href + '; take a snapshot once it loads'; }
   };
   function runCmd(msg) {
     var reply = function (ok, val) { api('POST', '/cmd/' + msg.id, ok ? { ok: true, result: val } : { ok: false, error: String(val && val.message || val) }).catch(function () {}); };

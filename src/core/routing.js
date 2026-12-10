@@ -57,3 +57,31 @@ export function registerProject(projects, { root, name, origins = [], strictOrig
   const next = { root, name: name || path.basename(root), origins: norm.length ? norm : prev?.origins || [], strictOrigins: !!strictOrigins, seen_at: at };
   return [...projects.filter((p) => p.root !== root), next];
 }
+
+export const LIVE_TAB_ACTIONS = new Set([
+  'snapshot', 'text', 'click', 'hover', 'fill', 'type', 'press', 'select', 'eval', 'screenshot', 'goto', 'back', 'reload',
+]);
+
+// Decide whether a `browser` tool call should drive a human's connected tab or
+// a Playwright session. Pure:
+//   - explicit `tab` -> always that tab
+//   - explicit `session` / `provider` / `headless`, or an already-open Playwright session -> Playwright
+//   - otherwise, if this project has a connected human tab (matching url origin on `goto`):
+//       - `control: true` and a live-tab action -> drive that tab automatically (extension tabs first)
+//       - `extension: true` and `control: false` -> ask the human to enable "Let agents drive"
+//         instead of silently spawning Playwright Chromium
+//   - otherwise -> Playwright
+export function pickBrowserTarget({ tab, session, provider, headless, action, url, project, openTabs = [], hasSession = false }) {
+  if (tab) return { kind: 'tab', tab };
+  if (session || provider || headless !== undefined || hasSession) return { kind: 'playwright' };
+  if (!project) return { kind: 'playwright' };
+  const targetOrigin = action === 'goto' && url ? normalizeOrigin(url) : null;
+  const projectTabs = openTabs.filter((t) => t && !t.session && t.project === project && (!targetOrigin || t.origin === targetOrigin));
+  if (!projectTabs.length) return { kind: 'playwright' };
+  const rank = (list) => [...list].sort((a, b) => (Number(!!b.extension) - Number(!!a.extension)) || ((b.seenAt || 0) - (a.seenAt || 0)));
+  const drivable = rank(projectTabs.filter((t) => t.control));
+  if (drivable.length && LIVE_TAB_ACTIONS.has(action)) return { kind: 'tab', tab: drivable[0].id, auto: true };
+  const extTabs = rank(projectTabs.filter((t) => t.extension && !t.control));
+  if (extTabs.length && LIVE_TAB_ACTIONS.has(action)) return { kind: 'need_control', tab: extTabs[0] };
+  return { kind: 'playwright' };
+}

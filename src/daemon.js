@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, newId } from './store.js';
 import * as Pins from './core/pins.js';
-import { routeOrigin, registerProject, normalizeOrigin, isLoopbackOrigin, portOf, pageKey } from './core/routing.js';
+import { routeOrigin, registerProject, normalizeOrigin, isLoopbackOrigin, portOf, pageKey, pickBrowserTarget } from './core/routing.js';
 import { UNTRUSTED_NOTICE, KEY_HEADER, hostAllowed, authorize, authorizeView, viewerOrigin, corsHeaders, tabClaimAllowed, uniqueName, safeEqual } from './core/policy.js';
 import { PAGE_HEADER, extensionIds, extensionToken, pairExtension, actingOrigin } from './core/policy.js';
 import { inputBatch, toCdp } from './core/cast.js';
@@ -188,6 +188,7 @@ export async function startDaemon(opts = {}) {
       }
       t.project = sessionProject(t.session) || route(origin);
       t.extension = auth.via === 'extension'; // real input and screenshots when the human lets agents drive
+      t.seenAt = now();
       tabs.set(id, t);
       send(res, 200, { ok: true, control: !!t.control, agents: agentNames(t.project) }, cors);
     }],
@@ -355,7 +356,7 @@ export async function startDaemon(opts = {}) {
   function liveCmd(tabId, action, args, agent) {
     const t = tabs.get(tabId);
     if (!t || !hasSse(tabId)) return Promise.reject(new Error(`tab ${tabId} is not connected (is the page open with broizer loaded?)`));
-    if (!t.control) return Promise.reject(new Error(`the human has not allowed agent control on tab ${tabId}; ask them to switch on "Let agents drive" in the broizer toolbar, or use a Playwright session (omit "tab")`));
+    if (!t.control) return Promise.reject(new Error(`the human has not allowed agent control on tab ${tabId}; ask them to switch on "Let agents drive" in the broizer toolbar or extension popup (do not open a separate Playwright browser unless they ask)`));
     const id = newId('c');
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { cmds.delete(id); reject(new Error(`tab ${tabId} did not answer "${action}" within 15 s`)); }, 15000);
@@ -420,12 +421,27 @@ export async function startDaemon(opts = {}) {
     },
     async browser(p, conn) {
       const me = conn.meta || {};
-      if (p.tab) {
-        const result = await liveCmd(p.tab, p.action, p.args || {}, me.agent);
+      const name = String(p.session || me.name || 'default').replace(/[^A-Za-z0-9_.-]/g, '-');
+      const openTabs = [...tabs.values()].filter((t) => hasSse(t.id));
+      const picked = pickBrowserTarget({
+        tab: p.tab,
+        session: p.session,
+        provider: p.args?.provider,
+        headless: p.args?.headless,
+        action: p.action,
+        url: p.args?.url,
+        project: me.project || null,
+        openTabs,
+        hasSession: browsers.sessions.has(name),
+      });
+      if (picked.kind === 'need_control') {
+        throw new Error(`the human already has this project open via the broizer extension (tab ${picked.tab.id}: ${picked.tab.url || picked.tab.origin}) with "Let agents drive" off; ask them to switch on "Let agents drive this tab" in the extension popup or toolbar instead of spawning Playwright (or pass session: "playwright" if a separate browser is explicitly wanted)`);
+      }
+      if (picked.kind === 'tab') {
+        const result = await liveCmd(picked.tab, p.action, p.args || {}, me.agent);
         if (result?.image) return { text: String(result.text || ''), image: String(result.image) }; // a screenshot (extension)
         return { text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) };
       }
-      const name = String(p.session || me.name || 'default').replace(/[^A-Za-z0-9_.-]/g, '-');
       return browsers.act(name, p.action, p.args || {}, { project: me.project || null, agent: me.agent, browser: conn.browser });
     },
     // `broizer view`: the human's CLI asks for a session's viewer URL. Not a

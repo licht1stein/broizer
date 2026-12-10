@@ -222,9 +222,18 @@ test('HTTP /ext/live + /ext/watch: tabs share one stream; pins, agents and drive
   assert.equal(d.tabs.get('t_shop1').extension, true);
   const tabs = await a.call('tabs.list', {});
   assert.equal(tabs.tabs.find((x) => x.id === 't_shop1').extension, true, 'agents see that this tab has real input');
-  // drive: the command arrives on the hub for that tab; a screenshot comes back as an image
+  // drive: omitting `tab` refuses Playwright while control is off, and auto-routes to the extension tab once control is on
+  await post(d.base, '/tabs/t_shop1', { url: 'http://localhost:3000/', control: false }, ext(shop));
+  await assert.rejects(a.call('browser', { action: 'snapshot' }), /Let agents drive/);
+  await post(d.base, '/tabs/t_shop1', { url: 'http://localhost:3000/', control: true }, ext(shop));
+  const autoSnap = a.call('browser', { action: 'snapshot' });
+  const autoCmd = await until(() => h.got.find((m) => m.tab === 't_shop1' && m.msg.type === 'cmd' && m.msg.action === 'snapshot'));
+  await post(d.base, `/cmd/${autoCmd.msg.id}`, { ok: true, result: '- document "Shop"' }, ext(shop));
+  assert.equal((await autoSnap).text, '- document "Shop"');
+
+  // drive: explicit `tab` and screenshot coming back as an image
   const res = a.call('browser', { tab: 't_shop1', action: 'screenshot' });
-  const cmd = await until(() => h.got.find((m) => m.tab === 't_shop1' && m.msg.type === 'cmd'));
+  const cmd = await until(() => h.got.find((m) => m.tab === 't_shop1' && m.msg.type === 'cmd' && m.msg.action === 'screenshot'));
   const png = Buffer.alloc(700 * 1024, 7).toString('base64'); // bigger than the 512 KB event limit
   assert.equal((await post(d.base, `/cmd/${cmd.msg.id}`, { ok: true, result: { text: 'shot' } }, ext(blog))).status, 404, 'only the tab\'s origin answers');
   const big = await fetch(d.base + `/cmd/${cmd.msg.id}`, { method: 'POST', headers: { origin: 'http://localhost:3000' }, body: JSON.stringify({ ok: true, result: { image: png } }) }).catch(() => ({ status: 413 }));

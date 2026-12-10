@@ -180,6 +180,7 @@ async function main() {
   const mine = tabs.json.tabs.find((t) => t.url.startsWith(`http://localhost:${pA}/`));
   assert.ok(mine && mine.extension, 'agents see the tab and that it has the extension');
   await assert.rejects(A.call('browser', { tab: mine.id, action: 'snapshot' }), /not allowed agent control/);
+  await assert.rejects(A.call('browser', { action: 'snapshot' }), /Let agents drive/, 'omitting tab does not silently spawn Playwright when an extension tab is open');
   // the popup (pointed at this tab) shows the project and the agent, and has the switch
   const pop = await ctx.newPage();
   await pop.goto(`chrome-extension://${id}/popup.html#tab=${tabId}`);
@@ -192,12 +193,14 @@ async function main() {
   await pop.close();
   await human.bringToFront();
   assert.equal(await iso('window.__broizer.ui.control(true)'), true, 'the page\'s own switch is on (control(true) only reads it when it is)');
-  const snap = await A.call('browser', { tab: mine.id, action: 'snapshot' });
+  // Omitting `tab` now routes automatically to the human's extension tab (no Playwright spawned).
+  const snap = await A.call('browser', { action: 'snapshot' });
+  assert.equal((await A.call('tabs')).json.sessions.length, 0, 'no Playwright session was spawned');
   const ref = (re) => re.exec(snap.text)?.[1];
   const buyRef = ref(/button "Buy now" \[ref=(e\d+)\]/);
   const nameRef = ref(/textbox "Your name"[^\n]*\[ref=(e\d+)\]/);
   assert.ok(buyRef && nameRef, snap.text);
-  await A.call('browser', { tab: mine.id, action: 'click', ref: buyRef });
+  await A.call('browser', { action: 'click', text: 'Buy now' });
   await A.call('browser', { tab: mine.id, action: 'fill', ref: nameRef, text: 'Ada' });
   await A.call('browser', { tab: mine.id, action: 'type', ref: nameRef, text: '!' });
   await A.call('browser', { tab: mine.id, action: 'press', key: 'Enter' });

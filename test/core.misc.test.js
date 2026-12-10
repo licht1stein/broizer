@@ -1,7 +1,7 @@
 // Pure core: routing, policy, config, init plan, action args, tools, telemetry.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey } from '../src/core/routing.js';
+import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey, pickBrowserTarget } from '../src/core/routing.js';
 import { authorize, uniqueName, tabClaimAllowed, hostAllowed, corsHeaders } from '../src/core/policy.js';
 import { resolvePaths, findProjectRoot, projectConfig, chromeArgs, purgePlan } from '../src/core/config.js';
 import { planInit, planGlobalAgentConfigs, planRemoveGlobalAgentConfigs, planRemoveProjectInit, upsertCodexToml, removeCodexToml, initCommand } from '../src/core/init.js';
@@ -53,6 +53,34 @@ test('routeOrigin: listed origins, then cwd -> deepest project, strict projects 
   for (const [o, cwd, want] of table) assert.equal(routeOrigin(ps, o, cwd), want, `${o} (${cwd})`);
   const again = registerProject(ps, { root: '/w/blog' }, 't2');
   assert.deepEqual(again.find((p) => p.root === '/w/blog').origins, ['https://staging.blog.test', 'http://localhost:4000'], 'a bare re-register keeps known origins');
+});
+
+test('pickBrowserTarget: prefers drivable extension tab, refuses Playwright when extension tab has control off, allows explicit session', () => {
+  const proj = '/w/shop';
+  const extOff = { id: 't_ext1', project: proj, origin: 'http://localhost:3000', url: 'http://localhost:3000/', extension: true, control: false, seenAt: 10 };
+  const extOn = { ...extOff, control: true, seenAt: 20 };
+  const scriptOff = { id: 't_scr1', project: proj, origin: 'http://localhost:3000', url: 'http://localhost:3000/', extension: false, control: false, seenAt: 15 };
+  const scriptOn = { ...scriptOff, control: true, seenAt: 25 };
+
+  // Drivable extension tab is auto-selected when tab is omitted.
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', project: proj, openTabs: [scriptOn, extOn] }), { kind: 'tab', tab: 't_ext1', auto: true });
+  assert.deepEqual(pickBrowserTarget({ action: 'goto', url: 'http://localhost:3000/cart', project: proj, openTabs: [extOn] }), { kind: 'tab', tab: 't_ext1', auto: true });
+  // goto to a different origin does not hijack the project's app tab.
+  assert.deepEqual(pickBrowserTarget({ action: 'goto', url: 'https://example.com/', project: proj, openTabs: [extOn] }), { kind: 'playwright' });
+
+  // Extension tab open with control: false blocks silent Playwright spawning.
+  const need = pickBrowserTarget({ action: 'snapshot', project: proj, openTabs: [extOff] });
+  assert.equal(need.kind, 'need_control');
+  assert.equal(need.tab.id, 't_ext1');
+
+  // Script-tag tab with control: false still allows Playwright (unchanged legacy behavior).
+  assert.deepEqual(pickBrowserTarget({ action: 'goto', url: 'http://localhost:3000/', project: proj, openTabs: [scriptOff] }), { kind: 'playwright' });
+
+  // Explicit session / provider / headless / existing Playwright session bypasses auto-tab selection.
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', session: 'playwright', project: proj, openTabs: [extOff] }), { kind: 'playwright' });
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', headless: true, project: proj, openTabs: [extOff] }), { kind: 'playwright' });
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', project: proj, openTabs: [extOff], hasSession: true }), { kind: 'playwright' });
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', tab: 't_ext1', project: proj, openTabs: [extOff] }), { kind: 'tab', tab: 't_ext1' });
 });
 
 test('authorize (table)', () => {

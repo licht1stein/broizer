@@ -126,7 +126,7 @@ export const TOOLS = [
   },
   {
     name: 'tabs',
-    description: 'Browser tabs you can work with: the human\'s tabs running broizer (control: whether they let agents drive it) and your Playwright sessions.',
+    description: 'Open tabs: the human\'s real browser tabs via the broizer extension (control: drivable) and any Playwright sessions. Check before launching Playwright.',
     input: (zz) => ({ all: zz.boolean().optional() }),
     readOnly: true,
     method: 'tabs.list',
@@ -135,8 +135,8 @@ export const TOOLS = [
   {
     name: 'browser',
     description:
-      'Drive a browser. Default: a Playwright session for this project (the first goto opens it; headed when a display exists; the human can comment on it and press Stop). ' +
-      'Pass `tab` (from tabs) to act in the human\'s own tab when they switched on "Let agents drive". ' +
+      'Drive a browser. Prefers the human\'s connected extension tab (`tab` from `tabs`, auto-selected when "Let agents drive" is on). ' +
+      'Only opens a separate Playwright session when no extension tab is open or `session`/`provider` is passed. ' +
       'Every page-changing action waits for the page to settle and returns the page: a compact snapshot with refs (big pages are trimmed; collapsed parts show [+N lines] — expand with snapshot ref=…, search with grep=…), ' +
       'or only the changes since your last look, plus new errors, dialogs, new tabs and the human\'s comments. ' +
       'Target elements by ref (from a snapshot) or directly by text / role+name / label / placeholder / selector, so you rarely need a snapshot first. ' +
