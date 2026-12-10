@@ -247,19 +247,23 @@ async function main() {
   await second.close();
   step(`SPA pushState reached the daemon; reload, /other and back (${restored}) keep the overlay; a second tab's comment shows live in the first`);
 
-  // --- 7. a localhost page no project claims: only on request
+  // --- 7. a localhost page no project claims: popup stays out of the way until clicked
   await human.goto(`http://localhost:${pFree}/`);
   await until(() => iso('globalThis.__broizerExt ? true : false').catch(() => false), 5000, 'content script there');
   await sleep(600);
   assert.equal(await human.evaluate(() => !!document.querySelector('[data-broizer-ui]')), false, 'not routed: no overlay by itself');
   const freeTab = await sw.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url && t.url.startsWith(u)).id, `http://localhost:${pFree}/`);
   const pop2 = await ctx.newPage();
-  await pop2.goto(`chrome-extension://${id}/popup.html#tab=${freeTab}`); // opening the popup is the one click
-  await pop2.waitForSelector('#auto', { timeout: 8000 });
+  await pop2.goto(`chrome-extension://${id}/popup.html#tab=${freeTab}`);
+  await pop2.waitForSelector('#start-page', { timeout: 8000 });
   assert.match(await pop2.textContent('main'), /inbox/);
+  await sleep(400);
+  assert.equal(await human.evaluate(() => !!document.querySelector('[data-broizer-ui]')), false, 'opening the popup on an unrouted page must not inject the overlay');
+  // Clicking "Start on this page (inbox)" activates it on demand.
+  await pop2.click('#start-page');
   await human.waitForSelector('[data-broizer-ui]', { state: 'attached', timeout: 8000 });
   await pop2.close();
-  step('unrouted localhost page: no overlay until the toolbar popup opened; then it appeared (comments go to the inbox)');
+  step('unrouted localhost page: no overlay even when opening the popup; clicking "Start on this page (inbox)" starts it');
 
   const landing = await (await fetch(base + '/')).text();
   assert.match(landing, /Chrome extension<span class="pill ok">connected/);

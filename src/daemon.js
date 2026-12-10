@@ -19,6 +19,7 @@ import { PAGE_HEADER, extensionIds, extensionToken, pairExtension, actingOrigin 
 import { inputBatch, toCdp } from './core/cast.js';
 import { isAlarming } from './core/telemetry.js';
 import { cwdForPort, cachedCwdForPort } from './sys/ports.js';
+import { installedAgents as defaultInstalledAgents, launchAgent as defaultLaunchAgent } from './sys/launch.js';
 import { Browsers } from './browser/session.js';
 import { Views } from './browser/cast.js';
 import { browserConfig } from './core/config.js';
@@ -77,6 +78,8 @@ export async function startDaemon(opts = {}) {
   let projects = [];
   try { projects = JSON.parse(fs.readFileSync(projectsFile, 'utf8')); } catch {}
   const cwdFor = cachedCwdForPort(opts.cwdForPort || cwdForPort, { now });
+  const getInstalledAgents = opts.installedAgents || defaultInstalledAgents;
+  const doLaunchAgent = opts.launchAgent || defaultLaunchAgent;
   const agents = new Set(); // agent connections (role mcp)
   const tabs = new Map(); // tab id -> { id, origin, url, title, project, control, session }
   const sse = new Set(); // { origin, tab, send(msg), end() }: a page's /live stream, or a tab watched through the extension's hub
@@ -251,11 +254,36 @@ export async function startDaemon(opts = {}) {
       c.send(agentsMsg(tab, origin));
       send(res, 200, { ok: true });
     }],
-    // What the toolbar shows for a page: does the daemon route it to a project, who listens.
+    // What the toolbar shows for a page: does the daemon route it to a project,
+    // who listens, what projects are known, and which agent CLIs are installed.
     ['GET', /^\/ext\/site$/, ({ res, origin }) => {
-      const root = route(origin);
-      send(res, 200, { origin, project: root ? projects.find((p) => p.root === root)?.name || path.basename(root) : null, agents: [...new Set(agentNames(root))], open: store.list({ status: 'open', origin, limit: 1000 }).length, version: VERSION, base: baseUrl });
-    }, { ext: true }],
+      const root = origin ? route(origin) : null;
+      const known = projects
+        .filter((p) => p && p.root)
+        .map((p) => ({ name: p.name || path.basename(p.root), root: p.root }))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.root.localeCompare(b.root));
+      const availableAgents = getInstalledAgents().map(({ id, label }) => ({ id, label }));
+      send(res, 200, {
+        origin: origin || null,
+        project: root ? projects.find((p) => p.root === root)?.name || path.basename(root) : null,
+        projectRoot: root || null,
+        projects: known,
+        availableAgents,
+        agents: origin ? [...new Set(agentNames(root))] : [],
+        open: origin ? store.list({ status: 'open', origin, limit: 1000 }).length : 0,
+        version: VERSION,
+        base: baseUrl,
+      });
+    }, { ext: 'hub' }],
+    // Start an installed, allowlisted agent CLI in a new terminal window for a
+    // registered project. Extension-only; never reachable from web pages.
+    ['POST', /^\/ext\/launch$/, ({ res, body, origin }) => {
+      const targetRoot = body?.project ? String(body.project) : (origin ? route(origin) : null);
+      const r = doLaunchAgent({ agentId: body?.agent, projectRoot: targetRoot, projects, installed: getInstalledAgents() });
+      if (!r.ok) return send(res, r.status || 400, { ok: false, error: r.error });
+      log(`launched ${r.label} in ${r.project} (${r.terminal})`);
+      send(res, 200, r);
+    }, { ext: 'hub' }],
 
     // broizer view. The page is static and holds no secret: the view token
     // comes in the URL fragment (never sent to a server, never in a log) and

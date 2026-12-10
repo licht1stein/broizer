@@ -476,7 +476,9 @@ async function main() {
   step('.feedback/ mirror written in the shop project (pins/, PENDING.md, events.jsonl)');
 
   // --- Claude Code hooks: init, prompt context, asyncRewake wake
-  const init = spawn(process.execPath, [CLI, 'init'], { cwd: projA, env: { ...process.env, ...env } });
+  const initHome = path.join(path.dirname(projA), 'init-home');
+  fs.mkdirSync(initHome, { recursive: true });
+  const init = spawn(process.execPath, [CLI, 'init'], { cwd: projA, env: { ...process.env, ...env, HOME: initHome, XDG_CONFIG_HOME: path.join(initHome, '.config') } });
   await new Promise((r) => init.on('close', r));
   const mcpJson = JSON.parse(fs.readFileSync(path.join(projA, '.mcp.json'), 'utf8'));
   assert.ok(mcpJson.mcpServers.broizer.args.includes('mcp'));

@@ -42,6 +42,17 @@ export function autoStart({ url, base, pref, routed, forced }) {
   return { start: false, why: 'not-routed' };
 }
 
+// Should opening the toolbar popup start broizer on this tab automatically?
+// Only when the daemon routes the page to a known project (and it is not
+// already running or owned by the page itself). Unrouted sites stay untouched
+// until the human clicks "Start on this page".
+export function popupAutoStart({ url, base, routed, state }) {
+  const origin = originOf(url);
+  if (!origin || !canRun(url)) return false;
+  if (normOrigin(origin) === normOrigin(base)) return false;
+  return !!routed && !state;
+}
+
 // The popup's "automatically on this site" switch: what it shows, and the
 // preference that flipping it stores (undefined: back to automatic).
 export const siteAuto = ({ pref, routed }) => pref === 'on' || (pref !== 'off' && !!routed);

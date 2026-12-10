@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey } from '../src/core/routing.js';
 import { authorize, uniqueName, tabClaimAllowed, hostAllowed, corsHeaders } from '../src/core/policy.js';
 import { resolvePaths, findProjectRoot, projectConfig, chromeArgs, purgePlan } from '../src/core/config.js';
-import { planInit, initCommand } from '../src/core/init.js';
+import { planInit, planGlobalAgentConfigs, planRemoveGlobalAgentConfigs, planRemoveProjectInit, upsertCodexToml, removeCodexToml, initCommand } from '../src/core/init.js';
 import { normalizeArgs, targetOf, check, cleanRef, ACTION_NAMES } from '../src/core/actions.js';
 import { notificationsFor, pinRow, schemaOf, TOOLS } from '../src/core/tools.js';
 import { normalizeBatch, query, contextFor, appendWindow } from '../src/core/telemetry.js';
@@ -159,6 +159,105 @@ test('planInit merges with what is there and is idempotent', () => {
   assert.deepEqual(again.find((w) => w.file === '.claude/settings.local.json').json, by['.claude/settings.local.json'].json, 'idempotent');
   assert.ok(!again.some((w) => w.file === '.gitignore'));
   assert.ok(!planInit({ existing: {}, cmd, hooks: false }).some((w) => w.file.includes('settings')));
+});
+
+test('upsertCodexToml: appends, updates in place, preserves other sections/keys, and is idempotent', () => {
+  const fresh = upsertCodexToml(null, ['broizer']);
+  assert.equal(fresh, '[mcp_servers.broizer]\ncommand = "broizer"\nargs = ["mcp"]\ndefault_tools_approval_mode = "approve"\n');
+
+  const existing = '# comment\nmodel = "gpt-5"\n\n[mcp_servers.other]\ncommand = "other"\n';
+  const appended = upsertCodexToml(existing, ['/usr/bin/node', '/r/cli.js']);
+  assert.match(appended, /# comment\nmodel = "gpt-5"\n\n\[mcp_servers\.other\]\ncommand = "other"\n\n\[mcp_servers\.broizer\]\ncommand = "\/usr\/bin\/node"\nargs = \["\/r\/cli\.js","mcp"\]\ndefault_tools_approval_mode = "approve"\n/);
+
+  const withCustom = '[mcp_servers.broizer]\ncommand = "old"\nargs = ["old"]\nstartup_timeout_sec = 30\n\n[mcp_servers.broizer.env]\nFOO = "bar"\n';
+  const updated = upsertCodexToml(withCustom, ['broizer']);
+  assert.equal(updated, '[mcp_servers.broizer]\ncommand = "broizer"\nargs = ["mcp"]\ndefault_tools_approval_mode = "approve"\nstartup_timeout_sec = 30\n\n[mcp_servers.broizer.env]\nFOO = "bar"\n');
+  assert.equal(upsertCodexToml(updated, ['broizer']), updated, 'idempotent');
+});
+
+test('planGlobalAgentConfigs: plans all 5 named agents, preserves existing keys, handles empty and invalid JSON safely', () => {
+  const installed = [
+    { id: 'claude', label: 'Claude Code' },
+    { id: 'codex', label: 'Codex' },
+    { id: 'opencode', label: 'opencode' },
+    { id: 'pi', label: 'pi' },
+    { id: 'antigravity', label: 'Antigravity' },
+  ];
+  const files = {
+    '/h/.claude.json': JSON.stringify({ numStartups: 5, mcpServers: { keep: { command: 'k' } } }),
+    '/h/.codex/config.toml': 'model = "o3"\n',
+    '/xdg/opencode/opencode.json': JSON.stringify({ theme: 'dark', mcp: {} }),
+    '/h/.gemini/config/mcp_config.json': '', // 0-byte file (as Antigravity creates by default)
+  };
+  const plan = planGlobalAgentConfigs({ installed, home: '/h', env: { XDG_CONFIG_HOME: '/xdg' }, cmd: ['broizer'], readFile: (f) => (f in files ? files[f] : null) });
+  const by = Object.fromEntries(plan.map((p) => [p.agent, p]));
+  assert.deepEqual(Object.keys(by).sort(), ['antigravity', 'claude', 'codex', 'opencode', 'pi']);
+  assert.equal(by.claude.file, '/h/.claude.json');
+  assert.deepEqual(by.claude.json.mcpServers.broizer, { type: 'stdio', command: 'broizer', args: ['mcp'] });
+  assert.equal(by.claude.json.numStartups, 5);
+  assert.ok(by.claude.json.mcpServers.keep);
+  assert.equal(by.codex.file, '/h/.codex/config.toml');
+  assert.match(by.codex.text, /model = "o3"[\s\S]*\[mcp_servers\.broizer\]/);
+  assert.equal(by.opencode.file, '/xdg/opencode/opencode.json');
+  assert.deepEqual(by.opencode.json.mcp.servers.broizer, { type: 'local', command: ['broizer', 'mcp'] });
+  assert.equal(by.opencode.json.theme, 'dark');
+  assert.equal(by.pi.file, '/h/.pi/agent/mcp.json');
+  assert.deepEqual(by.pi.json.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+  assert.equal(by.antigravity.file, '/h/.gemini/config/mcp_config.json');
+  assert.deepEqual(by.antigravity.json.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+
+  // Second run reports changed: false for every agent.
+  const written = Object.fromEntries(plan.map((p) => [p.file, p.text]));
+  const second = planGlobalAgentConfigs({ installed, home: '/h', env: { XDG_CONFIG_HOME: '/xdg' }, cmd: ['broizer'], readFile: (f) => written[f] ?? null });
+  assert.ok(second.every((p) => !p.changed && !p.skipped));
+
+  // Unparseable existing JSON is skipped rather than clobbered.
+  const bad = planGlobalAgentConfigs({ installed: [{ id: 'opencode', label: 'opencode' }], home: '/h', env: { XDG_CONFIG_HOME: '/xdg' }, cmd: ['broizer'], readFile: () => '{ // comment' });
+  assert.equal(bad[0].skipped, true);
+  assert.match(bad[0].reason, /valid JSON/);
+});
+
+test('removeCodexToml + planRemoveGlobalAgentConfigs + planRemoveProjectInit: clean round-trip preserving other config', () => {
+  const baseToml = 'model = "o3"\n\n[mcp_servers.other]\ncommand = "other"\n';
+  const withBroizer = upsertCodexToml(baseToml, ['broizer']);
+  assert.deepEqual(removeCodexToml(withBroizer), { text: baseToml, changed: true });
+  assert.deepEqual(removeCodexToml(baseToml), { text: baseToml, changed: false });
+  const withSub = '[mcp_servers.broizer]\ncommand = "broizer"\n\n[mcp_servers.broizer.env]\nA = "1"\n\n[mcp_servers.keep]\ncommand = "k"\n';
+  assert.deepEqual(removeCodexToml(withSub), { text: '[mcp_servers.keep]\ncommand = "k"\n', changed: true });
+
+  const files = {
+    '/h/.claude.json': JSON.stringify({ numStartups: 5, mcpServers: { keep: { command: 'k' }, broizer: { type: 'stdio', command: 'broizer', args: ['mcp'] } } }),
+    '/h/.codex/config.toml': withBroizer,
+    '/xdg/opencode/opencode.json': JSON.stringify({ theme: 'dark', mcp: { servers: { keep: { type: 'local', command: ['k'] }, broizer: { type: 'local', command: ['broizer', 'mcp'] } } } }),
+    '/h/.pi/agent/mcp.json': JSON.stringify({ mcpServers: { broizer: { command: 'broizer', args: ['mcp'] } } }),
+    '/h/.gemini/config/mcp_config.json': JSON.stringify({ mcpServers: { broizer: { command: 'broizer', args: ['mcp'] } } }),
+  };
+  const removed = planRemoveGlobalAgentConfigs({ home: '/h', env: { XDG_CONFIG_HOME: '/xdg' }, readFile: (f) => files[f] ?? null });
+  const by = Object.fromEntries(removed.map((r) => [r.agent, r]));
+  assert.ok(['claude', 'codex', 'opencode', 'pi', 'antigravity'].every((id) => by[id].changed));
+  assert.deepEqual(by.claude.json, { numStartups: 5, mcpServers: { keep: { command: 'k' } } });
+  assert.equal(by.codex.text, baseToml);
+  assert.deepEqual(by.opencode.json, { theme: 'dark', mcp: { servers: { keep: { type: 'local', command: ['k'] } } } });
+  assert.deepEqual(by.pi.json, { mcpServers: {} });
+  assert.deepEqual(by.antigravity.json, { mcpServers: {} });
+
+  // Project-local cleanup: removes empty files created solely for broizer, keeps user entries in shared files.
+  const onlyOurs = planRemoveProjectInit({
+    existing: {
+      mcp: { mcpServers: { broizer: { command: 'broizer', args: ['mcp'] } } },
+      settings: { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'broizer hook wake' }] }] } },
+    },
+  });
+  assert.deepEqual(onlyOurs, [{ file: '.mcp.json', remove: true }, { file: '.claude/settings.local.json', remove: true }]);
+
+  const shared = planRemoveProjectInit({
+    existing: {
+      mcp: { mcpServers: { keep: { command: 'k' }, broizer: { command: 'broizer', args: ['mcp'] } } },
+      settings: { model: 'x', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }, { hooks: [{ type: 'command', command: 'broizer hook wake' }] }] } },
+    },
+  });
+  assert.deepEqual(shared[0].json, { mcpServers: { keep: { command: 'k' } } });
+  assert.deepEqual(shared[1].json, { model: 'x', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } });
 });
 
 test('normalizeArgs: the spellings models send (table)', () => {

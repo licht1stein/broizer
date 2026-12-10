@@ -43,7 +43,8 @@ test('init writes .mcp.json, Claude Code hooks, .broizer.json and .gitignore, id
 
 test('init --bare writes plain `broizer` into .mcp.json and the hooks, even when not on PATH', async () => {
   const root = project(tmpDir('tt-init'), 'bare');
-  const r = await run(['init', '--bare'], { cwd: root, env: { BROIZER_HOME: tmpDir('tt-inst'), PATH: path.dirname(process.execPath) } });
+  const fakeHome = tmpDir('tt-init-home');
+  const r = await run(['init', '--bare'], { cwd: root, env: { HOME: fakeHome, XDG_CONFIG_HOME: path.join(fakeHome, '.config'), BROIZER_HOME: tmpDir('tt-inst'), PATH: path.dirname(process.execPath) } });
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8')).mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
   const hooks = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf8')).hooks;
@@ -53,6 +54,66 @@ test('init --bare writes plain `broizer` into .mcp.json and the hooks, even when
   const fromStore = project(tmpDir('tt-init'), 'store');
   initProject(fromStore, { useGlobal: false, cli: '/nix/store/abc-broizer/lib/node_modules/broizer/src/cli.js' });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fromStore, '.mcp.json'), 'utf8')).mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+});
+
+test('init detects installed agents (claude, codex, opencode, pi, agy) and updates their global configs; --no-global skips them', async () => {
+  const root = project(tmpDir('tt-init-global'), 'app');
+  const fakeHome = tmpDir('tt-init-global-home');
+  const fakeXdg = path.join(fakeHome, '.config');
+  const binDir = tmpDir('tt-init-global-bin');
+  for (const name of ['claude', 'codex', 'opencode', 'pi', 'agy']) {
+    const f = path.join(binDir, name);
+    fs.writeFileSync(f, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  }
+  // Seed pre-existing configs to verify preservation.
+  fs.writeFileSync(path.join(fakeHome, '.claude.json'), JSON.stringify({ otherSetting: true }));
+  fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
+  fs.writeFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'model = "o3"\n');
+  fs.mkdirSync(path.join(fakeHome, '.gemini', 'config'), { recursive: true });
+  fs.writeFileSync(path.join(fakeHome, '.gemini', 'config', 'mcp_config.json'), '');
+
+  const env = { HOME: fakeHome, XDG_CONFIG_HOME: fakeXdg, BROIZER_HOME: tmpDir('tt-inst-g'), PATH: `${binDir}:${path.dirname(process.execPath)}` };
+
+  // --no-global leaves every global config untouched.
+  const skipped = await run(['init', '--bare', '--no-global'], { cwd: root, env });
+  assert.equal(skipped.code, 0, skipped.err);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude.json'), 'utf8')), { otherSetting: true });
+  assert.ok(!fs.existsSync(path.join(fakeHome, '.pi', 'agent', 'mcp.json')));
+
+  // Default init writes all 5 global configs and is idempotent.
+  const r = await run(['init', '--bare'], { cwd: root, env });
+  assert.equal(r.code, 0, r.err);
+  const claude = JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude.json'), 'utf8'));
+  assert.equal(claude.otherSetting, true);
+  assert.deepEqual(claude.mcpServers.broizer, { type: 'stdio', command: 'broizer', args: ['mcp'] });
+  const codex = fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8');
+  assert.match(codex, /model = "o3"[\s\S]*\[mcp_servers\.broizer\][\s\S]*command = "broizer"[\s\S]*default_tools_approval_mode = "approve"/);
+  const opencode = JSON.parse(fs.readFileSync(path.join(fakeXdg, 'opencode', 'opencode.json'), 'utf8'));
+  assert.deepEqual(opencode.mcp.servers.broizer, { type: 'local', command: ['broizer', 'mcp'] });
+  const pi = JSON.parse(fs.readFileSync(path.join(fakeHome, '.pi', 'agent', 'mcp.json'), 'utf8'));
+  assert.deepEqual(pi.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+  const agy = JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
+  assert.deepEqual(agy.mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
+
+  const again = await run(['init', '--bare'], { cwd: root, env });
+  assert.equal(again.code, 0, again.err);
+  assert.match(again.err, /already set/);
+  assert.equal(fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8'), codex);
+
+  // `broizer uninstall` removes broizer from all 5 global configs and project .mcp.json / hooks, preserving user data.
+  const un = await run(['uninstall'], { cwd: root, env });
+  assert.equal(un.code, 0, un.err);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.claude.json'), 'utf8')), { otherSetting: true, mcpServers: {} });
+  assert.equal(fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8'), 'model = "o3"\n');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeXdg, 'opencode', 'opencode.json'), 'utf8')), { mcp: { servers: {} } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.pi', 'agent', 'mcp.json'), 'utf8')), { mcpServers: {} });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeHome, '.gemini', 'config', 'mcp_config.json'), 'utf8')), { mcpServers: {} });
+  assert.ok(!fs.existsSync(path.join(root, '.mcp.json')), 'empty .mcp.json removed');
+  assert.ok(!fs.existsSync(path.join(root, '.claude', 'settings.local.json')), 'empty settings.local.json removed');
+
+  const unAgain = await run(['uninstall'], { cwd: root, env });
+  assert.equal(unAgain.code, 0, unAgain.err);
+  assert.match(unAgain.err, /no broizer MCP config found/);
 });
 
 test('stop --purge stops the daemon and deletes its state dir (secret, pins log, daemon.json, projects.json)', async (t) => {

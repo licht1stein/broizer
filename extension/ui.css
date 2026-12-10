@@ -23,7 +23,13 @@ h2{margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:.06em;text-trans
 pre,code{font:12px/1.5 ui-monospace,Menlo,monospace}
 pre{margin:6px 0 0;padding:7px 9px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);white-space:pre-wrap;cursor:copy}
 button{font:inherit;border:0;border-radius:8px;padding:6px 12px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
 button.ghost{background:var(--bg2);color:var(--fg)}
+select{font:inherit;flex:1;min-width:0;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg2);color:var(--fg)}
+.launch-col{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.launch-row{display:flex;align-items:center;gap:6px}
+.launch-msg{margin:6px 0 0;font-size:12px}
+.ok{color:var(--green)}
 .warn{color:#b45309}
 footer{display:flex;justify-content:space-between;gap:8px;padding:8px 14px 10px;border-top:1px solid var(--line);font-size:12px}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}

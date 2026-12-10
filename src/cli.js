@@ -6,8 +6,9 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as P from './paths.js';
-import { planInit, initCommand } from './core/init.js';
+import { planInit, planGlobalAgentConfigs, planRemoveGlobalAgentConfigs, planRemoveProjectInit, initCommand } from './core/init.js';
 import { wakeMode, stableNode } from './core/agents.js';
+import { installedAgents } from './sys/launch.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, 'cli.js');
@@ -31,9 +32,10 @@ const HELP = `
   ${bold('Setup')}
     broizer install [--browser]   run the daemon as a login service (systemd / launchd);
                                    --browser also sets up Playwright for browser control
-    broizer init [--bare]         in a project: write .mcp.json + Claude Code hooks;
-                                   --bare writes plain \`broizer\` (Nix, forwarded commands;
-                                   automatic when installed from the Nix store)
+    broizer init [--bare]         in a project: write .mcp.json, Claude Code hooks, and
+                                   add broizer to every detected agent's global config
+                                   (claude, codex, opencode, pi, agy; --no-global to skip;
+                                   --bare writes plain \`broizer\`)
     broizer status                daemon, agents, tabs, browser sessions
     broizer stop [--purge]        stop the running daemon (a service restarts it);
                                    --purge also deletes its state dir (install key,
@@ -50,7 +52,7 @@ const HELP = `
     broizer daemon                run the daemon in the foreground
     broizer mcp [--agent NAME]    MCP server over stdio (what agents launch)
     broizer hook prompt|wake      Claude Code hooks (written by init)
-    broizer uninstall             remove the login service
+    broizer uninstall             remove the login service and broizer MCP entries
 
   ${dim('Env: BROIZER_PORT (7717), BROIZER_HOME (state + socket), BROIZER_HEADLESS=1')}
 `;
@@ -149,7 +151,7 @@ function writeJson(file, obj) {
   fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
 }
 
-export function initProject(root, { hooks = true, origins = [], bare = false, cli = CLI, useGlobal = onPath('broizer') } = {}) {
+export function initProject(root, { hooks = true, origins = [], bare = false, global = false, home = os.homedir(), env = process.env, installed, cli = CLI, useGlobal = onPath('broizer') } = {}) {
   const { cmd, why } = initCommand({ bare, cli, node: NODE.node, onPath: useGlobal });
   const readText = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
   const existing = { mcp: readJson(path.join(root, '.mcp.json')), settings: readJson(path.join(root, '.claude', 'settings.local.json')), config: readJson(path.join(root, '.broizer.json')), gitignore: readText('.gitignore') };
@@ -159,26 +161,45 @@ export function initProject(root, { hooks = true, origins = [], bare = false, cl
     if (w.json) writeJson(file, w.json);
     else fs.writeFileSync(file, w.text);
   }
-  return { written: plan.map((w) => w.file), cmd, why };
+  const readAbs = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  const globalPlan = global
+    ? planGlobalAgentConfigs({ installed: installed ?? installedAgents({ env }), home, env, cmd, readFile: readAbs })
+    : [];
+  for (const g of globalPlan) {
+    if (g.skipped || !g.changed) continue;
+    fs.mkdirSync(path.dirname(g.file), { recursive: true });
+    fs.writeFileSync(g.file, g.text);
+  }
+  return { written: plan.map((w) => w.file), global: globalPlan, cmd, why };
 }
 
 function cmdInit(args) {
   const noHooks = !!flag(args, '--no-hooks');
+  const noGlobal = !!flag(args, '--no-global');
   const bare = !!flag(args, '--bare');
   const origins = [];
   let o;
   while ((o = flag(args, '--origin'))) origins.push(o);
   const root = P.projectRoot();
-  const { written, cmd, why } = initProject(root, { hooks: !noHooks, origins, bare });
+  const { written, global: globals, cmd, why } = initProject(root, { hooks: !noHooks, origins, bare, global: !noGlobal });
   head(tilde(root));
   for (const w of written) row(green('✓'), w);
+  for (const g of globals) {
+    if (g.skipped) row(yellow('!'), `${tilde(g.file)} ${dim(`(${g.label}: skipped — ${g.reason})`)}`);
+    else row(green('✓'), `${tilde(g.file)} ${dim(`(${g.label}${g.changed ? '' : ', already set'})`)}`);
+  }
   row('command', `${cmd.join(' ')} ${dim('(' + why + ')')}`);
   say('');
+  const configured = new Set(globals.filter((g) => !g.skipped).map((g) => g.agent));
   say(`  ${bold('Claude Code')}  starts ${dim('broizer mcp')} on its own from .mcp.json (approve it once).`);
   if (!noHooks) say(`  ${dim('             hooks: SessionStart/Stop wake an idle session on new comments; UserPromptSubmit adds open ones to context.')}`);
   say(`  ${dim('             real push into a busy session (channels, research preview):')}\n  ${dim('             claude --dangerously-load-development-channels server:broizer')}`);
-  say(`  ${bold('Codex')}        ~/.codex/config.toml ${dim('(approve: browser/claim/resolve are not read-only, so `codex exec` would refuse them)')}\n  ${dim(`             [mcp_servers.broizer]\n               command = ${JSON.stringify(cmd[0])}\n               args = ${JSON.stringify([...cmd.slice(1), 'mcp'])}\n               default_tools_approval_mode = "approve"`)}`);
-  say(`  ${bold('opencode')}     opencode mcp add broizer -- ${[...cmd, 'mcp'].join(' ')}`);
+  if (!configured.has('codex')) {
+    say(`  ${bold('Codex')}        ~/.codex/config.toml ${dim('(approve: browser/claim/resolve are not read-only, so `codex exec` would refuse them)')}\n  ${dim(`             [mcp_servers.broizer]\n               command = ${JSON.stringify(cmd[0])}\n               args = ${JSON.stringify([...cmd.slice(1), 'mcp'])}\n               default_tools_approval_mode = "approve"`)}`);
+  }
+  if (!configured.has('opencode')) {
+    say(`  ${bold('opencode')}     opencode mcp add broizer -- ${[...cmd, 'mcp'].join(' ')}`);
+  }
   say(`  ${bold('Cursor')}       .cursor/mcp.json\n  ${dim(`             {"mcpServers":{"broizer":{"command":${JSON.stringify(cmd[0])},"args":${JSON.stringify([...cmd.slice(1), 'mcp'])}}}}`)}`);
   say(`\n  Next: open your app and add ${dim('<script src="http://127.0.0.1:' + P.port() + '/t.js"></script>')}, or use the bookmarklet (${dim('broizer bookmarklet')}).\n`);
 }
@@ -267,6 +288,41 @@ function cmdUninstall() {
     fs.unlinkSync(PLIST);
     row(green('✓'), 'removed launchd agent');
   } else row(dim('·'), 'no service installed');
+
+  const readAbs = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  const globals = planRemoveGlobalAgentConfigs({ home: os.homedir(), env: process.env, readFile: readAbs });
+  let removedAny = false;
+  for (const g of globals) {
+    if (g.skipped) {
+      row(yellow('!'), `${tilde(g.file)} ${dim(`(${g.label}: skipped — ${g.reason})`)}`);
+      continue;
+    }
+    if (!g.changed) continue;
+    fs.writeFileSync(g.file, g.text);
+    row(green('✓'), `${tilde(g.file)} ${dim(`(${g.label}: removed broizer MCP)`)}`);
+    removedAny = true;
+  }
+
+  const root = P.projectRoot();
+  const readJsonIf = (f) => {
+    const raw = readAbs(f);
+    if (!raw || !raw.trim()) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  };
+  const projectChanges = planRemoveProjectInit({
+    existing: {
+      mcp: readJsonIf(path.join(root, '.mcp.json')),
+      settings: readJsonIf(path.join(root, '.claude', 'settings.local.json')),
+    },
+  });
+  for (const c of projectChanges) {
+    const file = path.join(root, c.file);
+    if (c.remove) fs.rmSync(file, { force: true });
+    else writeJson(file, c.json);
+    row(green('✓'), `${c.file} ${dim(c.remove ? '(removed)' : '(removed broizer)')}`);
+    removedAny = true;
+  }
+  if (!removedAny) row(dim('·'), 'no broizer MCP config found');
   say(`  ${dim('Data kept in ' + tilde(P.stateDir()))}\n`);
 }
 

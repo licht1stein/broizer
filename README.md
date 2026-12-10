@@ -132,7 +132,9 @@ In each project you want comments for:
 
 ```bash
 cd ~/code/shop
-broizer init        # writes .mcp.json (auto-starts `broizer mcp`) + Claude Code hooks
+broizer init        # writes .mcp.json + Claude Code hooks, and registers broizer
+                    # in every detected agent's global config (claude, codex,
+                    # opencode, pi, agy/antigravity; --no-global to skip)
 ```
 
 Then load the comment UI in your app, one of:
@@ -143,14 +145,19 @@ Then load the comment UI in your app, one of:
   in the toolbar. It pairs with the daemon by itself; there is no key to copy.
   - On localhost pages that belong to a project (your dev servers) the comment
     UI appears on its own.
-  - Anywhere else, click the toolbar button or press **Alt+Shift+B**. The
-    popup's "Show automatically on this site" makes it stick.
+  - Anywhere else it stays out of the way: opening the toolbar popup on an
+    unknown site shows status without injecting the UI, and offers **Start on
+    this page (inbox)** (or press **Alt+Shift+B**). The popup's "Show
+    automatically on this site" makes it stick.
   - It works on sites with a strict Content-Security-Policy, never triggers
     Chrome's local network prompt, and gives agents real input when you let
     them drive your tab.
   - The badge counts open comments on the page. The popup shows the daemon,
-    the project this page goes to, the agents listening, and "Let agents drive
-    this tab". If the daemon is on another port, set it in the options.
+    the project this page goes to, the agents listening, a **Start an agent**
+    picker (detects installed `claude`, `codex`, `opencode`, `pi`, and `agy` /
+    `antigravity` and opens one in a new terminal window in the project;
+    `BROIZER_TERMINAL` overrides the terminal), and "Let agents drive this
+    tab". If the daemon is on another port, set it in the options.
 - **Bookmarklet** (any site, nothing to install): open http://127.0.0.1:7717,
   drag *broizer* to your bookmarks bar, click it on the page.
 - **Script tag** in your dev build: `<script src="http://127.0.0.1:7717/t.js" data-broizer></script>`

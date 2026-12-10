@@ -127,7 +127,62 @@ test('HTTP: the extension acts for the page Chrome names; nobody else can borrow
   const site = await (await fetch(d.base + '/ext/site', { headers: { 'x-broizer-key': TOKEN, ...shop } })).json();
   assert.equal(site.origin, 'http://localhost:3000');
   assert.equal(site.project, null);
+  assert.equal(site.projectRoot, null);
+  assert.ok(Array.isArray(site.projects));
+  assert.ok(Array.isArray(site.availableAgents));
   assert.equal(site.open, 1);
+});
+
+test('HTTP /ext/site + /ext/launch: extension-only; launches installed allowlisted agent in a registered project', async (t) => {
+  const launched = [];
+  const installed = [{ id: 'claude', label: 'Claude Code', bin: 'claude', path: '/usr/bin/claude' }, { id: 'antigravity', label: 'Antigravity', bin: 'agy', path: '/usr/bin/agy' }];
+  const d = await daemon({
+    installedAgents: () => installed,
+    launchAgent: ({ agentId, projectRoot, projects }) => {
+      const proj = projects.find((p) => p.root === projectRoot);
+      const agent = installed.find((a) => a.id === agentId);
+      if (!agent) return { ok: false, status: 400, error: `unknown agent "${agentId}"` };
+      if (!proj) return { ok: false, status: 404, error: 'project is not registered with broizer' };
+      launched.push({ agentId, projectRoot });
+      return { ok: true, agent: agent.id, label: agent.label, project: proj.name, root: proj.root, terminal: 'ghostty', pid: 4242 };
+    },
+  });
+  t.after(() => d.close());
+  const shopRoot = tmpDir('tt-launch-shop');
+  const a = await connectUnix(d.socket);
+  t.after(() => a.close());
+  await a.call('hello', { root: shopRoot, name: 'shop', agent: 'claude-code@shop', origins: ['http://localhost:3000'] });
+
+  // Non-extension callers are refused.
+  for (const h of [{ origin: 'http://localhost:3000' }, { origin: 'https://evil.test', 'x-broizer-key': SECRET }, { 'x-broizer-key': SECRET }]) {
+    assert.equal((await post(d.base, '/ext/launch', { agent: 'claude', project: shopRoot }, h)).status, 403, JSON.stringify(h));
+  }
+
+  // /ext/site reports routed projectRoot, registered projects, and installed agents (also without a page header).
+  const routed = await (await fetch(d.base + '/ext/site', { headers: { 'x-broizer-key': TOKEN, [PAGE_HEADER]: 'http://localhost:3000' } })).json();
+  assert.equal(routed.project, 'shop');
+  assert.equal(routed.projectRoot, shopRoot);
+  assert.deepEqual(routed.availableAgents, [{ id: 'claude', label: 'Claude Code' }, { id: 'antigravity', label: 'Antigravity' }]);
+  assert.deepEqual(routed.projects, [{ name: 'shop', root: shopRoot }]);
+  const noPage = await (await fetch(d.base + '/ext/site', { headers: { 'x-broizer-key': TOKEN } })).json();
+  assert.equal(noPage.project, null);
+  assert.deepEqual(noPage.projects, [{ name: 'shop', root: shopRoot }]);
+
+  // Launch using the page's routed project (project omitted).
+  const r1 = await post(d.base, '/ext/launch', { agent: 'antigravity' }, ext({ [PAGE_HEADER]: 'http://localhost:3000' }));
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.label, 'Antigravity');
+  assert.equal(r1.body.project, 'shop');
+  assert.equal(r1.body.terminal, 'ghostty');
+
+  // Launch using explicit registered project (unrouted page).
+  const r2 = await post(d.base, '/ext/launch', { agent: 'claude', project: shopRoot }, ext({ [PAGE_HEADER]: 'https://example.com' }));
+  assert.equal(r2.status, 200);
+  assert.deepEqual(launched, [{ agentId: 'antigravity', projectRoot: shopRoot }, { agentId: 'claude', projectRoot: shopRoot }]);
+
+  // Unknown agent and unregistered project are rejected.
+  assert.equal((await post(d.base, '/ext/launch', { agent: 'sh', project: shopRoot }, ext())).status, 400);
+  assert.equal((await post(d.base, '/ext/launch', { agent: 'claude', project: '/tmp/unregistered' }, ext())).status, 404);
 });
 
 // The hub: one stream for all the extension's tabs.
@@ -217,6 +272,15 @@ test('logic: when broizer starts by itself', () => {
   assert.equal(s({ url: 'http://127.0.0.1:7717/view#t=x', routed: true }).why, 'daemon-page');
   assert.equal(s({ url: 'chrome://extensions', forced: true }).why, 'not-web');
   assert.equal(s({ url: 'https://chromewebstore.google.com/detail/x', forced: true }).why, 'not-web');
+
+  // Opening the popup auto-starts only on routed pages (never on unknown sites).
+  assert.equal(L.popupAutoStart({ url: 'https://staging.shop.test/', base, routed: true, state: null }), true);
+  assert.equal(L.popupAutoStart({ url: 'http://localhost:5173/', base, routed: true, state: 'running' }), false);
+  assert.equal(L.popupAutoStart({ url: 'http://localhost:5173/', base, routed: true, state: 'foreign' }), false);
+  assert.equal(L.popupAutoStart({ url: 'http://localhost:5173/', base, routed: false, state: null }), false);
+  assert.equal(L.popupAutoStart({ url: 'https://example.com/', base, routed: false, state: null }), false);
+  assert.equal(L.popupAutoStart({ url: 'http://127.0.0.1:7717/', base, routed: true, state: null }), false);
+  assert.equal(L.popupAutoStart({ url: 'chrome://newtab', base, routed: true, state: null }), false);
 });
 
 test('logic: the site switch', () => {
@@ -233,7 +297,7 @@ test('logic: the site switch', () => {
 
 test('logic: a content script reaches only the routes t.js uses', () => {
   for (const [m, p] of [['POST', '/events'], ['GET', '/pins'], ['POST', '/pins/p_abc123/reply'], ['POST', '/tabs/t_lx9a1b2c3'], ['POST', '/cmd/c_x1']]) assert.ok(L.pageRouteAllowed(m, p), p);
-  for (const [m, p] of [['POST', '/ext/pair'], ['GET', '/ext/live'], ['POST', '/ext/watch'], ['POST', '/ticket'], ['GET', '/live'], ['POST', '/sessions/shop/stop'], ['GET', '/'], ['POST', '/pins/p_1/delete'], ['GET', '/events'], ['POST', '/events/../ext/pair']]) assert.ok(!L.pageRouteAllowed(m, p), p);
+  for (const [m, p] of [['POST', '/ext/pair'], ['GET', '/ext/live'], ['POST', '/ext/watch'], ['POST', '/ext/launch'], ['POST', '/ticket'], ['GET', '/live'], ['POST', '/sessions/shop/stop'], ['GET', '/'], ['POST', '/pins/p_1/delete'], ['GET', '/events'], ['POST', '/events/../ext/pair']]) assert.ok(!L.pageRouteAllowed(m, p), p);
 });
 
 test('logic: badge counts open comments on this page', () => {

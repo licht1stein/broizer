@@ -39,6 +39,7 @@ const S = {
   port: L.DEFAULT_PORT,
   base: L.baseFor(L.DEFAULT_PORT),
   sites: {}, // origin -> 'on' | 'off' (missing: automatic)
+  lastAgent: null,
   token: null,
   down: null, // why the daemon was unreachable last time (null: it answered)
   version: null,
@@ -56,10 +57,11 @@ self.__broizer = S; // inspectable from DevTools (and the end-to-end test)
 
 // ------------------------------------------------------------- settings
 const ready = (async () => {
-  const s = await chrome.storage.local.get({ port: L.DEFAULT_PORT, sites: {} });
+  const s = await chrome.storage.local.get({ port: L.DEFAULT_PORT, sites: {}, lastAgent: null });
   S.port = L.validPort(s.port) ? Number(s.port) : L.DEFAULT_PORT;
   S.base = L.baseFor(S.port);
   S.sites = s.sites || {};
+  S.lastAgent = s.lastAgent || null;
   const v = await chrome.storage.session.get({ token: null, tokenBase: null, attached: [], forced: {}, tabState: {} });
   if (v.tokenBase === S.base) S.token = v.token;
   for (const id of v.attached) S.attached.add(id);
@@ -348,6 +350,8 @@ async function onMessage(m, sender) {
       return { ok: true };
     // ---- from the popup / options page (extension pages, not content scripts)
     case 'popup': return fromPage ? null : popup(m.tab, !!m.start);
+    case 'start': return fromPage ? null : startTab(m.tab);
+    case 'launch': return fromPage ? null : launchAgent(m);
     case 'site': return fromPage ? null : setSite(m.origin, m.pref);
     case 'control': return fromPage ? null : control(m.tabId, !!m.on);
     case 'settings': return fromPage ? null : settings(m);
@@ -369,7 +373,7 @@ async function health() {
     return { up: false, error: S.down };
   }
 }
-const site = async (origin) => { const r = await daemon('/ext/site', { page: origin }); if (!r.ok) throw new Error(r.json.error); S.version = r.json.version; return r.json; };
+const site = async (origin) => { const r = await daemon('/ext/site', origin ? { page: origin } : {}); if (!r.ok) throw new Error(r.json.error); S.version = r.json.version; return r.json; };
 
 // The human asked for broizer in this tab: start it now, and again after
 // reloads while the tab stays on this site (activeTab lasts that long).
@@ -400,18 +404,44 @@ chrome.commands.onCommand.addListener((name, tab) => {
   });
 });
 
+async function startTab(tab) {
+  if (!tab?.id) return { ok: false, state: null };
+  await forceStart(tab).catch(() => {});
+  for (let i = 0; i < 20 && !S.tabState.get(tab.id); i++) await new Promise((r) => setTimeout(r, 50));
+  return { ok: true, state: S.tabState.get(tab.id) || null };
+}
+
+async function launchAgent(m) {
+  try {
+    const r = await daemon('/ext/launch', {
+      method: 'POST',
+      body: { agent: m.agent, project: m.project || undefined },
+      page: m.origin || undefined,
+    });
+    if (r.ok && m.agent) {
+      S.lastAgent = String(m.agent);
+      chrome.storage.local.set({ lastAgent: S.lastAgent }).catch(() => {});
+    }
+    return { ok: r.ok, status: r.status, ...r.json };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
 async function popup(tab, start) {
   const url = tab?.url || '';
   const origin = L.originOf(url);
-  const out = { base: S.base, port: S.port, origin, local: origin ? L.isLocal(origin) : false, canRun: L.canRun(url), incognito: !!tab?.incognito, pref: origin ? S.sites[origin] : undefined, state: S.tabState.get(tab?.id) || null };
+  const out = { base: S.base, port: S.port, origin, local: origin ? L.isLocal(origin) : false, canRun: L.canRun(url), incognito: !!tab?.incognito, pref: origin ? S.sites[origin] : undefined, state: S.tabState.get(tab?.id) || null, lastAgent: S.lastAgent, projects: [], availableAgents: [] };
   out.daemon = await health();
-  if (out.daemon.up && origin && out.canRun) {
-    try { const s = await site(origin); Object.assign(out, { project: s.project, agents: s.agents, open: s.open }); } catch (e) { out.daemon = { up: false, error: e.message }; }
+  if (out.daemon.up) {
+    try {
+      const s = await site(origin && out.canRun ? origin : null);
+      Object.assign(out, { project: s.project, projectRoot: s.projectRoot || null, projects: s.projects || [], availableAgents: s.availableAgents || [], agents: s.agents || [], open: s.open || 0 });
+    } catch (e) { out.daemon = { up: false, error: e.message }; }
   }
-  if (start && out.canRun && origin !== L.originOf(S.base)) {
-    await forceStart(tab).catch(() => {});
-    for (let i = 0; i < 20 && !S.tabState.get(tab.id); i++) await new Promise((r) => setTimeout(r, 50));
-    out.state = S.tabState.get(tab.id) || null;
+  if (start && L.popupAutoStart({ url, base: S.base, routed: !!out.project, state: out.state })) {
+    const r = await startTab(tab);
+    out.state = r.state;
   }
   out.control = [...S.pages.values()].some((p) => p.tabId === tab?.id && p.control);
   out.attached = S.attached.has(tab?.id);
