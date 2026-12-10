@@ -55,11 +55,13 @@ test('init --bare writes plain `broizer` into .mcp.json and the hooks, even when
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fromStore, '.mcp.json'), 'utf8')).mcpServers.broizer, { command: 'broizer', args: ['mcp'] });
 });
 
-test('stop --purge stops the daemon and deletes its state dir (secret, pins log, daemon.json, projects.json)', async () => {
+test('stop --purge stops the daemon and deletes its state dir (secret, pins log, daemon.json, projects.json)', async (t) => {
   const home = tmpDir('tt-purge');
+  const userHome = tmpDir('tt-purge-user');
   const port = String(30000 + Math.floor(Math.random() * 20000));
-  const env = { BROIZER_HOME: home, BROIZER_PORT: port, BROIZER_SOCKET: path.join(home, 'agent.sock') };
+  const env = { HOME: userHome, BROIZER_HOME: home, BROIZER_PORT: port, BROIZER_SOCKET: path.join(home, 'agent.sock') };
   const p = spawn(process.execPath, [CLI, 'daemon', '--quiet'], { env: { ...process.env, ...env }, stdio: 'ignore' });
+  t.after(() => { try { p.kill('SIGKILL'); } catch {} });
   const exited = new Promise((r) => p.on('exit', r));
   await until(() => fs.existsSync(path.join(home, 'daemon.json')), 8000);
   const root = project(tmpDir('tt-purge'), 'shop', { origins: ['http://localhost:3000'] });
@@ -77,7 +79,7 @@ test('stop --purge stops the daemon and deletes its state dir (secret, pins log,
   const again = await run(['stop', '--purge'], { env });
   assert.equal(again.code, 0, 'idempotent');
   assert.match(again.err, /not running[^]*absent/);
-  const refused = await run(['stop', '--purge'], { env: { BROIZER_HOME: '/', BROIZER_SOCKET: path.join(home, 'x.sock') } });
+  const refused = await run(['stop', '--purge'], { env: { HOME: userHome, BROIZER_HOME: '/', BROIZER_SOCKET: path.join(home, 'x.sock') } });
   assert.equal(refused.code, 1);
   assert.match(refused.err, /refusing/);
 });
