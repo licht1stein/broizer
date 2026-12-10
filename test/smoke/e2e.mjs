@@ -89,6 +89,8 @@ async function main() {
   const claim = await A.call('claim', { id: pinId });
   assert.equal(claim.json.pin.claimed_by, 'claude-code@shop');
   await until(async () => (await page.evaluate('window.__broizer.ui.pins()')).some((p) => p.id === pinId && p.status === 'claimed'), 3000, 'claimed in page');
+  assert.equal(await page.evaluate('window.__broizer.ui.workboxes()'), 1, 'claimed issue shows active work spotlight');
+  assert.equal(await page.evaluate('window.__broizer.ui.agentCursor()'), true, 'agent cursor points at the claimed issue');
   const item = await A.call('get_item', { id: pinId });
   assert.equal(item.json.pin.selector, 'button[data-testid="save"]');
   await A.call('reply', { id: pinId, message: 'On it. Should it match the Cancel button height too?' });
@@ -104,6 +106,7 @@ async function main() {
   step(`human replied in the bubble; pushed to the agent: ${back.params.content.slice(0, 70)}…`);
   await A.call('resolve', { id: pinId, note: 'Set min-width: 140px on .save and matched the Cancel height.' });
   await until(async () => (await page.evaluate('window.__broizer.ui.pins()')).find((p) => p.id === pinId).status === 'resolved', 3000, 'resolved in page');
+  assert.equal(await page.evaluate('window.__broizer.ui.workboxes()'), 0, 'resolved issue clears active work spotlight');
   step('agent resolved; the marker turned into a green check');
 
   // a second, region comment that stays open (for the panel and the Playwright snapshot)

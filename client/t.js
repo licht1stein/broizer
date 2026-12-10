@@ -516,10 +516,14 @@
     '.strip.paused .pulse{background:#f59e0b;animation:none}.strip .who{overflow:hidden;text-overflow:ellipsis}.strip .what{color:#a1a1aa;max-width:28vw;overflow:hidden;text-overflow:ellipsis}',
     '.strip button{height:28px;padding:0 12px;border-radius:8px;background:rgba(255,255,255,.12);font-weight:600}.strip button:hover{background:rgba(255,255,255,.2)}.strip button.stop{background:#ef4444;color:#fff}.strip button.stop:hover{background:#dc2626}',
     '.spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;animation:spin .7s linear infinite;display:none}.busy .spin{display:block}',
-    '.acur{position:fixed;left:0;top:0;pointer-events:none;transition:transform .42s cubic-bezier(.3,.7,.2,1),opacity .3s;opacity:0;color:#7c5cff;filter:drop-shadow(0 2px 4px rgba(0,0,0,.3))}',
-    '.acur svg{width:22px;height:22px}.acur .tag{position:absolute;left:16px;top:18px;padding:2px 8px;border-radius:999px;background:#7c5cff;color:#fff;font-size:11px;font-weight:600;white-space:nowrap}',
-    '.aring{position:fixed;border:2px solid #7c5cff;border-radius:6px;box-shadow:0 0 0 4px rgba(124,92,255,.18);pointer-events:none;opacity:0;transition:all .3s ease}',
-    '.ripple{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:rgba(124,92,255,.5);pointer-events:none;animation:rip .6s ease-out forwards}',
+    '.acur{position:fixed;left:0;top:0;z-index:4;pointer-events:none;transition:transform .42s cubic-bezier(.22,.85,.3,1),opacity .28s;opacity:0;color:#7c5cff;filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))}',
+    '.acur svg{width:24px;height:24px}.acur .tag{position:absolute;left:18px;top:18px;padding:3px 9px;border-radius:999px;background:#7c5cff;color:#fff;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.22)}',
+    '.aring{position:fixed;z-index:3;border:2.5px solid #7c5cff;border-radius:8px;background:rgba(124,92,255,.10);box-shadow:0 0 0 5px rgba(124,92,255,.22),0 6px 20px rgba(124,92,255,.18);pointer-events:none;opacity:0;transition:all .28s ease}',
+    '.workbox{position:fixed;z-index:1;border:2px solid var(--amber);border-radius:8px;background:rgba(245,158,11,.08);box-shadow:0 0 0 4px rgba(245,158,11,.16),0 4px 18px rgba(245,158,11,.16);pointer-events:none;transition:all .25s ease;animation:workpulse 2.2s ease-in-out infinite}',
+    '.worktag{position:absolute;left:-2px;top:-22px;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:var(--amber);color:#17171c;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)}',
+    '.worktag i{width:6px;height:6px;border-radius:50%;background:#17171c;animation:pulse 1.5s infinite}',
+    '.typing-caret{display:inline-block;width:2px;height:1em;background:var(--accent);margin-left:1px;vertical-align:-2px;animation:blink .7s steps(1) infinite}',
+    '.ripple{position:fixed;z-index:4;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:rgba(124,92,255,.55);pointer-events:none;animation:rip .6s ease-out forwards}.ripple.ok{background:rgba(22,163,74,.6)}',
     '.toast{position:fixed;z-index:3;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:#17171c;color:#fff;box-shadow:var(--shadow);animation:up .25s ease;pointer-events:none}',
     '@keyframes drop{0%{transform:scale(.2) rotate(-20deg);opacity:0}100%{transform:none;opacity:1}}',
     '@keyframes pop{0%{transform:scale(.94) translateY(4px);opacity:0}100%{transform:none;opacity:1}}',
@@ -528,6 +532,8 @@
     '@keyframes fade{0%{opacity:0;transform:translateY(3px)}100%{opacity:1;transform:none}}',
     '@keyframes ring{0%{transform:scale(.9);opacity:.7}100%{transform:scale(1.35);opacity:0}}',
     '@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.6)}70%{box-shadow:0 0 0 8px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}',
+    '@keyframes workpulse{0%,100%{box-shadow:0 0 0 4px rgba(245,158,11,.16),0 4px 18px rgba(245,158,11,.14)}50%{box-shadow:0 0 0 7px rgba(245,158,11,.26),0 6px 22px rgba(245,158,11,.24)}}',
+    '@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}',
     '@keyframes spin{to{transform:rotate(360deg)}}',
     '@keyframes rip{to{transform:scale(4);opacity:0}}',
     '@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}'
@@ -791,7 +797,7 @@
       want[p.id] = 1;
       var m = ui.markers[p.id];
       if (!m) {
-        m = { pin: el('div', 'pin'), region: p.region ? el('div', 'region') : null };
+        m = { pin: el('div', 'pin'), region: p.region ? el('div', 'region') : null, work: null };
         if (m.region) E.pinsLayer.appendChild(m.region);
         E.pinsLayer.appendChild(m.pin);
         m.pin.addEventListener('click', function (e) { e.stopPropagation(); ui.openId === p.id ? closeBubble() : openBubble(p.id); });
@@ -804,8 +810,23 @@
       if (cur.status === 'resolved') m.pin.innerHTML = ICON.check;
       else if (cur.status === 'claimed' && cur.claimed_by) m.pin.textContent = avatar(cur.claimed_by).textContent;
       else m.pin.textContent = cur.status === 'draft' ? 'D' + cur.number : cur.number || '';
+      if (cur.status === 'claimed' && !isDraft(p.id)) {
+        if (!m.work) {
+          m.work = el('div', 'workbox');
+          var wt = el('div', 'worktag');
+          wt.appendChild(el('i'));
+          wt.appendChild(el('span', 'wl'));
+          m.work.appendChild(wt);
+          E.pinsLayer.insertBefore(m.work, m.pin);
+        }
+        var who = String(cur.claimed_by || 'Agent').split('@')[0];
+        m.work.querySelector('.wl').textContent = who + ' \u00b7 working on #' + cur.number;
+      } else if (m.work) {
+        m.work.remove();
+        m.work = null;
+      }
     });
-    for (var id in ui.markers) if (!want[id]) { ui.markers[id].pin.remove(); if (ui.markers[id].region) ui.markers[id].region.remove(); delete ui.markers[id]; }
+    for (var id in ui.markers) if (!want[id]) { ui.markers[id].pin.remove(); if (ui.markers[id].region) ui.markers[id].region.remove(); if (ui.markers[id].work) ui.markers[id].work.remove(); delete ui.markers[id]; }
     position();
   }
   function position() {
@@ -823,6 +844,14 @@
       var hide = ui.hidden && !isDraft(id) && ui.openId !== id;
       m.pin.style.display = hide ? 'none' : '';
       if (m.region) m.region.style.display = hide ? 'none' : '';
+      if (m.work) {
+        var bw = Math.max(24, box.r - box.l), bh = Math.max(24, box.b - box.t);
+        m.work.style.display = hide ? 'none' : '';
+        m.work.style.left = Math.round(box.l - 4) + 'px';
+        m.work.style.top = Math.round(box.t - 4) + 'px';
+        m.work.style.width = Math.round(bw + 8) + 'px';
+        m.work.style.height = Math.round(bh + 8) + 'px';
+      }
       m.at = { x: px, y: py, w: at.w, h: at.h, box: box };
       if (m.region) { m.region.style.left = Math.round(at.x) + 'px'; m.region.style.top = Math.round(at.y) + 'px'; m.region.style.width = at.w + 'px'; m.region.style.height = at.h + 'px'; }
     }
@@ -852,8 +881,61 @@
   }
   function hidePreview() { if (ui.preview) { ui.preview.remove(); ui.preview = null; } }
 
+  // Shared 90+ WPM variable-cadence typing schedule (used for both live agent
+  // comment typing in bubbles and synthetic form typing).
+  function typingDelays(chars, maxMs) {
+    var capMs = maxMs || 7000, raw = [0], total = 0;
+    for (var i = 1; i < chars.length; i++) {
+      var ch = chars[i], prev = chars[i - 1], jitter = (Math.random() + Math.random()) / 2;
+      var ms = 62 + jitter * 76;
+      if (ch === prev) ms *= 0.72;
+      else if (ch === ' ') ms += 14 + Math.random() * 24;
+      else if (/[.,!?;:\n]/.test(ch)) ms += 24 + Math.random() * 44;
+      else if (/[a-z]/.test(prev) && /[A-Z0-9@#$%^&*()_+\-=[\]{}|\\/<>]/.test(ch)) ms += 12 + Math.random() * 22;
+      if (Math.random() < 0.06) ms += 35 + Math.random() * 55;
+      raw.push(ms); total += ms;
+    }
+    var scale = total > capMs ? capMs / total : 1;
+    return raw.map(function (ms, idx) { return idx === 0 ? 0 : Math.max(1, Math.round(ms * scale)); });
+  }
+  var activeTypeFinish = [];
+  function finishTyping() {
+    var fns = activeTypeFinish.splice(0);
+    fns.forEach(function (fn) { try { fn(); } catch (e) {} });
+  }
+  function typeIntoEl(node, fullText, onDone) {
+    var chars = Array.from(String(fullText || ''));
+    if (chars.length <= 1) { node.textContent = String(fullText || ''); if (onDone) onDone(); return; }
+    var delays = typingDelays(chars, 2600);
+    var txt = document.createTextNode('');
+    var caret = el('span', 'typing-caret');
+    node.textContent = '';
+    node.appendChild(txt);
+    node.appendChild(caret);
+    var idx = 0, timer = 0, done = false;
+    var finish = function () {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      txt.data = String(fullText || '');
+      if (caret.isConnected) caret.remove();
+      if (ui.msgs && ui.msgs.isConnected) ui.msgs.scrollTop = ui.msgs.scrollHeight;
+      if (ui.bubble && ui.openId) placeBubble();
+      if (onDone) onDone();
+    };
+    activeTypeFinish.push(finish);
+    (function step() {
+      if (done || !node.isConnected) { finish(); return; }
+      txt.data += chars[idx++];
+      if (ui.msgs && ui.msgs.isConnected) ui.msgs.scrollTop = ui.msgs.scrollHeight;
+      if (idx >= chars.length) { finish(); return; }
+      timer = setTimeout(step, delays[idx]);
+    })();
+  }
+
   // ------------------------------------------------------------- bubble
   function closeBubble() {
+    finishTyping();
     if (ui.bubble) ui.bubble.remove();
     ui.bubble = null;
     var was = ui.openId;
@@ -878,11 +960,12 @@
     ui.bubble.style.left = x + 'px';
     ui.bubble.style.top = y + 'px';
   }
-  function message(t, fresh) {
+  function message(t, fresh, animate, onDone) {
     if (t.from === 'system') {
       var s = el('div', 'sys ' + (t.kind || '') + (fresh ? ' new' : ''));
       s.appendChild(el('i'));
       s.appendChild(el('span', '', t.message + ' · ' + ago(t.at)));
+      if (onDone) onDone();
       return s;
     }
     var m = el('div', 'm' + (fresh ? ' new' : ''));
@@ -892,11 +975,16 @@
     var tm = el('time', '', ago(t.at));
     n.appendChild(tm);
     b.appendChild(n);
-    b.appendChild(el('div', 'x', t.message));
+    var body = el('div', 'x', animate ? '' : t.message);
+    b.appendChild(body);
     m.appendChild(b);
+    if (animate) typeIntoEl(body, t.message, onDone);
+    else if (onDone) onDone();
     return m;
   }
-  function openBubble(id) {
+  function openBubble(id, opts) {
+    opts = opts || {};
+    finishTyping();
     hidePreview();
     if (ui.bubble) ui.bubble.remove();
     var prev = ui.openId;
@@ -939,8 +1027,14 @@
     hd.appendChild(cb);
     b.appendChild(hd);
     var msgs = el('div', 'msgs');
-    (p.thread || []).forEach(function (t) { msgs.appendChild(message(t, false)); });
-    if (!draft) ui.seen[id] = (p.thread || []).length;
+    var thread = p.thread || [];
+    var animIdx = opts.animateLast ? thread.length - 1 : -1;
+    thread.forEach(function (t, i) {
+      var anim = i === animIdx && t.from === 'agent';
+      msgs.appendChild(message(t, anim, anim, anim ? opts.onTyped : null));
+    });
+    if (animIdx < 0 && opts.onTyped) opts.onTyped();
+    if (!draft) ui.seen[id] = thread.length;
     if (msgs.childNodes.length) b.appendChild(msgs);
     var comp = el('div', 'comp');
     var ta = el('textarea');
@@ -984,16 +1078,25 @@
     ui.msgs = msgs;
     renderMarkers();
     placeBubble();
-    setTimeout(function () { ta.focus(); msgs.scrollTop = msgs.scrollHeight; }, 30);
+    setTimeout(function () { if (!opts.noFocus) ta.focus(); msgs.scrollTop = msgs.scrollHeight; }, 30);
     if (lockedDraft()) showLocked(); // the outline shows the draft's element, not whatever was hovered last
   }
-  function refreshBubble(id) {
-    if (ui.openId !== id || !ui.bubble) return;
+  function refreshBubble(id, opts) {
+    opts = opts || {};
+    if (ui.openId !== id || !ui.bubble) { if (opts.onTyped) opts.onTyped(); return; }
     var p = pins[id];
     var seen = ui.seen[id] || 0;
     var msgs = ui.msgs;
     if (!msgs.isConnected) { ui.bubble.insertBefore(msgs, ui.bubble.querySelector('.comp')); }
-    (p.thread || []).slice(seen).forEach(function (t) { msgs.appendChild(message(t, true)); });
+    var added = (p.thread || []).slice(seen);
+    if (added.length) finishTyping();
+    var lastAgentIdx = -1;
+    if (opts.animate) added.forEach(function (t, i) { if (t.from === 'agent') lastAgentIdx = i; });
+    added.forEach(function (t, i) {
+      var anim = i === lastAgentIdx;
+      msgs.appendChild(message(t, true, anim, anim ? opts.onTyped : null));
+    });
+    if (lastAgentIdx < 0 && opts.onTyped) opts.onTyped();
     ui.seen[id] = (p.thread || []).length;
     msgs.scrollTop = msgs.scrollHeight;
     var rb = ui.bubble.querySelector('.ib.ok');
@@ -1056,17 +1159,116 @@
   $('.pclose').addEventListener('click', function () { togglePanel(false); });
 
   // ----------------------------------------------------------- updates
+  var choreoSeq = 0;
+  function humanBusyElsewhere(pinId) {
+    if (ui.openId && isDraft(ui.openId)) return true;
+    if (ui.bubble && ui.openId !== pinId) {
+      var ta = ui.bubble.querySelector('textarea');
+      if (ta && ta.value.trim()) return true;
+    }
+    return false;
+  }
+  function scrollPinIntoView(p) {
+    var t = ui.els[p.id];
+    if (!t || !t.isConnected) return;
+    var r = t.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) {
+      try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    }
+  }
+  function markerRect(id) {
+    var m = ui.markers[id];
+    if (!m || !m.pin || m.pin.style.display === 'none') return null;
+    var r = m.pin.getBoundingClientRect();
+    return r.width || r.height ? { x: r.left, y: r.top, width: r.width, height: r.height } : null;
+  }
+  function pointAtBubble(agent, label) {
+    if (!ui.bubble || !ui.bubble.isConnected) return;
+    var r = ui.bubble.getBoundingClientRect();
+    fx({ x: r.left + 20, y: r.bottom - 52, width: Math.max(40, r.width - 40), height: 32, agent: agent, label: label, noRing: true });
+  }
+  function clickResolveBtn(agent, num) {
+    if (!ui.bubble || !ui.bubble.isConnected) return;
+    var rb = ui.bubble.querySelector('.ib.ok');
+    if (!rb) return;
+    var r = rb.getBoundingClientRect();
+    fx({ x: r.left, y: r.top, width: r.width, height: r.height, agent: agent, label: 'resolved #' + num, click: true, ok: true });
+  }
+  // Co-worker choreography: when an agent claims, replies to, or resolves a pin
+  // on this page, glide its cursor to the pin, click it open, and type its
+  // comments live in the bubble.
+  function choreographAgentPin(p, kind, prevThreadLen) {
+    if (p.page_key !== pageKey() || humanBusyElsewhere(p.id)) return;
+    var seq = ++choreoSeq;
+    var thread = p.thread || [];
+    var added = thread.slice(prevThreadLen || 0);
+    var agentMsgs = added.filter(function (t) { return t.from === 'agent'; });
+    var who = (agentMsgs.length && agentMsgs[agentMsgs.length - 1].author) || p.claimed_by || p.resolved_by || 'Agent';
+    scrollPinIntoView(p);
+    var alreadyOpen = ui.openId === p.id && ui.bubble && ui.bubble.isConnected;
+
+    if (kind === 'claimed') {
+      var mr = markerRect(p.id);
+      if (mr) fx({ x: mr.x, y: mr.y, width: mr.width, height: mr.height, agent: who, label: 'taking #' + p.number, click: true });
+      if (!alreadyOpen) {
+        setTimeout(function () { if (choreoSeq !== seq || humanBusyElsewhere(p.id) || !pins[p.id]) return; openBubble(p.id, { noFocus: true }); }, mr ? 420 : 0);
+      }
+      return;
+    }
+
+    if (kind === 'replied' && agentMsgs.length) {
+      if (alreadyOpen) {
+        pointAtBubble(who, 'commenting');
+        refreshBubble(p.id, { animate: true });
+      } else {
+        var mr2 = markerRect(p.id);
+        if (mr2) fx({ x: mr2.x, y: mr2.y, width: mr2.width, height: mr2.height, agent: who, label: 'commenting on #' + p.number, click: true });
+        setTimeout(function () {
+          if (choreoSeq !== seq || humanBusyElsewhere(p.id) || !pins[p.id]) return;
+          openBubble(p.id, { noFocus: true, animateLast: true });
+          setTimeout(function () { if (choreoSeq === seq) pointAtBubble(who, 'commenting'); }, 120);
+        }, mr2 ? 420 : 0);
+      }
+      return;
+    }
+
+    if (kind === 'resolved') {
+      var afterNote = function () {
+        if (choreoSeq !== seq) return;
+        setTimeout(function () { if (choreoSeq === seq) clickResolveBtn(who, p.number); }, 180);
+      };
+      if (alreadyOpen) {
+        if (agentMsgs.length) pointAtBubble(who, 'resolving #' + p.number);
+        refreshBubble(p.id, { animate: agentMsgs.length > 0, onTyped: afterNote });
+      } else {
+        var mr3 = markerRect(p.id);
+        if (mr3) fx({ x: mr3.x, y: mr3.y, width: mr3.width, height: mr3.height, agent: who, label: 'resolving #' + p.number, click: true });
+        setTimeout(function () {
+          if (choreoSeq !== seq || humanBusyElsewhere(p.id) || !pins[p.id]) return;
+          openBubble(p.id, { noFocus: true, animateLast: agentMsgs.length > 0, onTyped: afterNote });
+        }, mr3 ? 420 : 0);
+      }
+    }
+  }
   function upsert(p, event) {
     if (!p) return;
     var prev = pins[p.id];
     if (prev && (prev.rev || 0) > (p.rev || 0)) return; // an older copy arriving late
+    var prevLen = prev ? (prev.thread || []).length : 0;
     pins[p.id] = p;
     if (event === 'created' && (!prev)) ui.seen[p.id] = ui.openId === p.id ? (p.thread || []).length : 0;
-    if (prev && prev.status !== p.status && p.status === 'claimed' && event !== 'load') toast(p.claimed_by + ' picked up #' + p.number);
-    if (prev && prev.status !== 'resolved' && p.status === 'resolved' && event !== 'load' && event !== 'human') toast('#' + p.number + ' resolved by ' + p.resolved_by);
+    var live = event !== 'load' && event !== 'human' && event !== 'created';
+    var becameClaimed = !!(live && prev && prev.status !== 'claimed' && p.status === 'claimed');
+    var becameResolved = !!(live && prev && prev.status !== 'resolved' && p.status === 'resolved');
+    var hasNewAgentReply = !!(live && (p.thread || []).slice(prevLen).some(function (t) { return t.from === 'agent'; }));
+    if (becameClaimed) toast(p.claimed_by + ' picked up #' + p.number);
+    if (becameResolved) toast('#' + p.number + ' resolved by ' + p.resolved_by);
     renderMarkers();
     renderPanel();
-    refreshBubble(p.id);
+    if (becameResolved) choreographAgentPin(p, 'resolved', prevLen);
+    else if (hasNewAgentReply) choreographAgentPin(p, 'replied', prevLen);
+    else if (becameClaimed) { refreshBubble(p.id); choreographAgentPin(p, 'claimed', prevLen); }
+    else refreshBubble(p.id);
   }
   function onRoute() { closeBubble(); ui.els = {}; renderMarkers(); }
 
@@ -1274,13 +1476,31 @@
 
   function fx(a) {
     var cx = a.x + a.width / 2, cy = a.y + a.height / 2;
+    var agentName = a.agent || dstate.agent || 'agent';
+    var col = a.ok ? '#16a34a' : 'hsl(' + hue(String(agentName)) + ' 66% 52%)';
+    E.acur.style.color = col;
+    E.atag.style.background = col;
     E.acur.style.opacity = '1';
     E.acur.style.transform = 'translate(' + Math.round(cx) + 'px,' + Math.round(cy) + 'px)';
-    E.atag.textContent = (a.agent || dstate.agent || 'agent').split('@')[0] + (a.label ? ' · ' + a.label : '');
-    boxTo(E.aring, { left: a.x - 3, top: a.y - 3, width: a.width + 6, height: a.height + 6 });
-    E.aring.style.opacity = '1';
-    if (a.label === 'click') setTimeout(function () { var r = el('div', 'ripple'); r.style.left = cx + 'px'; r.style.top = cy + 'px'; E.ui.appendChild(r); setTimeout(function () { r.remove(); }, 700); }, 400);
-    fxHide(2600);
+    E.atag.textContent = agentName.split('@')[0] + (a.label ? ' \u00b7 ' + a.label : '');
+    if (a.noRing) {
+      E.aring.style.opacity = '0';
+    } else {
+      boxTo(E.aring, { left: a.x - 4, top: a.y - 4, width: a.width + 8, height: a.height + 8 });
+      E.aring.style.borderColor = col;
+      E.aring.style.opacity = '1';
+    }
+    if (a.click || a.label === 'click') {
+      setTimeout(function () {
+        var r = el('div', 'ripple' + (a.ok ? ' ok' : ''));
+        r.style.left = cx + 'px'; r.style.top = cy + 'px';
+        E.ui.appendChild(r);
+        setTimeout(function () { r.remove(); }, 700);
+      }, 400);
+    }
+    // While a browser action is in flight, keep the spotlight lit until drive({ action: null }) fades it.
+    if (dstate.action) clearTimeout(fxTimer);
+    else fxHide(2600);
   }
   state.fx = fx;
   drive({});
@@ -1436,21 +1656,6 @@
   }
   var editable = function (n) { return n.isContentEditable || n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && !/^(checkbox|radio|file|range|color|submit|button|reset|image)$/i.test(n.type || '')); };
   function selectAll(n) { try { if (n.select) n.select(); else { var r = document.createRange(); r.selectNodeContents(n); var s = getSelection(); s.removeAllRanges(); s.addRange(r); } } catch (e) {} }
-  function typingDelays(chars) {
-    var raw = [0], total = 0;
-    for (var i = 1; i < chars.length; i++) {
-      var ch = chars[i], prev = chars[i - 1], jitter = (Math.random() + Math.random()) / 2;
-      var ms = 62 + jitter * 76;
-      if (ch === prev) ms *= 0.72;
-      else if (ch === ' ') ms += 14 + Math.random() * 24;
-      else if (/[.,!?;:\n]/.test(ch)) ms += 24 + Math.random() * 44;
-      else if (/[a-z]/.test(prev) && /[A-Z0-9@#$%^&*()_+\-=[\]{}|\\/<>]/.test(ch)) ms += 12 + Math.random() * 22;
-      if (Math.random() < 0.06) ms += 35 + Math.random() * 55;
-      raw.push(ms); total += ms;
-    }
-    var scale = total > 7000 ? 7000 / total : 1;
-    return raw.map(function (ms, idx) { return idx === 0 ? 0 : Math.max(1, Math.round(ms * scale)); });
-  }
   function typeSynthetic(n, str, replace) {
     var chars = Array.from(String(str || '')), delays = typingDelays(chars);
     if (replace) setValue(n, '');
@@ -1543,6 +1748,7 @@
     send: sendDrafts,
     control: function (on) { if (E.bd && !!on !== control) E.bd.click(); return control; },
     agentCursor: function () { return E.acur.style.opacity === '1'; },
+    workboxes: function () { return Object.keys(ui.markers).filter(function (id) { return ui.markers[id].work && ui.markers[id].work.style.display !== 'none'; }).length; },
     pins: function () { return Object.keys(pins).map(function (id) { var p = pins[id]; return { id: id, number: p.number, status: p.status, claimed_by: p.claimed_by, thread: (p.thread || []).length }; }); }
   };
 
