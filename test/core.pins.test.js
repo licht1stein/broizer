@@ -253,3 +253,48 @@ test('wake: a comment created after the session started is one item, never also 
   const r = run(s, { type: 'reply', id: c.id, from: 'human', agent: 'You', message: 'also this' }).state;
   assert.equal(Pins.wakeItems(r, m2, '/p/shop', T0).replies.length, 1, 'a later reply on it does wake');
 });
+
+test('parseDurationMs + prune + compactEvents + wakeItems across pruning', () => {
+  assert.equal(Pins.parseDurationMs('7d'), 7 * 86_400_000);
+  assert.equal(Pins.parseDurationMs('24h'), 24 * 3_600_000);
+  assert.equal(Pins.parseDurationMs('30m'), 30 * 60_000);
+  assert.equal(Pins.parseDurationMs('10s'), 10_000);
+  assert.equal(Pins.parseDurationMs('2w'), 14 * 86_400_000);
+  assert.equal(Pins.parseDurationMs('14'), 14 * 86_400_000);
+  assert.equal(Pins.parseDurationMs('bogus'), null);
+
+  let s = Pins.initialState();
+  const old = create(s, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'old done' } }, T0); s = old.state;
+  s = run(s, { type: 'resolve', id: old.id, agent: 'x', note: 'fixed' }, T0 + 1000).state;
+  const fresh = create(s, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'recent done' } }, T0 + 10 * 86_400_000); s = fresh.state;
+  s = run(s, { type: 'resolve', id: fresh.id, agent: 'x', note: 'fixed' }, T0 + 10 * 86_400_000 + 1000).state;
+  const open = create(s, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'still open' } }, T0); s = open.state;
+  const other = create(s, { project: '/p/b', origin: 'http://localhost:4000', fields: { comment: 'other done' } }, T0); s = other.state;
+  s = run(s, { type: 'resolve', id: other.id, agent: 'x' }, T0 + 1000).state;
+
+  const mark = Pins.wakeMark(s);
+  const nowLater = T0 + 15 * 86_400_000;
+
+  // Prune resolved older than 7d: removes old and other, keeps recent resolved and old open.
+  const p1 = run(s, { type: 'prune', olderThanMs: 7 * 86_400_000 }, nowLater);
+  assert.deepEqual(p1.removed, [old.id, other.id]);
+  const fx = Pins.effects(p1.events[0], p1.state, nowLater);
+  assert.deepEqual(fx.filter((e) => e.kind === 'pages').map((e) => [e.origin, e.msg]), [
+    ['http://localhost:3000', { type: 'pruned', ids: [old.id] }],
+    ['http://localhost:4000', { type: 'pruned', ids: [other.id] }],
+  ]);
+  assert.deepEqual(fx.filter((e) => e.kind === 'mirror').map((e) => [e.root, e.removed]), [
+    ['/p/a', [old.id]],
+    ['/p/b', [other.id]],
+  ]);
+  s = p1.state;
+  assert.deepEqual(s.order, [fresh.id, open.id]);
+
+  // Compacted snapshot replays to the exact same state (including rev).
+  assert.deepEqual(Pins.replay(Pins.compactEvents(s)), s);
+
+  // Even after pruning shrank state.order, a newly created pin still wakes the earlier wakeMark!
+  const after = create(s, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'new after prune' } }, nowLater);
+  const items = Pins.wakeItems(after.state, mark, '/p/a', nowLater);
+  assert.deepEqual(items.pins.map((p) => p.id), [after.id]);
+});

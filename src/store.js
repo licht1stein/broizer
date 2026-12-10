@@ -41,12 +41,16 @@ export function openStore(dir, { now = Date.now, id = newId, mirror = true, fs =
 
   const iso = () => new Date(now()).toISOString();
 
-  function writeMirror(root, changedIds) {
+  function writeMirror(root, changedIds, removedIds = []) {
     if (!mirror || !root) return;
     try {
       const fb = path.join(root, '.feedback');
       const fresh = !fs.existsSync(path.join(fb, 'pins'));
+      if (fresh && !changedIds.length && removedIds.length) return;
       fs.mkdirSync(path.join(fb, 'pins'), { recursive: true });
+      for (const rid of removedIds) {
+        try { fs.unlinkSync(path.join(fb, 'pins', `${rid}.json`)); } catch {}
+      }
       const changed = changedIds.map((x) => Pins.get(state, x, now())).filter(Boolean);
       const open = Pins.list(state, { status: 'open', scope: 'project', project: root, limit: 1000 }, now());
       for (const f of mirrorFiles({ changed, open, at: iso(), fresh })) {
@@ -58,19 +62,31 @@ export function openStore(dir, { now = Date.now, id = newId, mirror = true, fs =
     } catch {}
   }
 
+  function compact() {
+    const lines = Pins.compactEvents(state).map((e) => JSON.stringify(e)).join('\n');
+    const tmp = `${logFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, lines ? lines + '\n' : '', { mode: 0o600 });
+    fs.renameSync(tmp, logFile);
+  }
+
   // Run a pin command: decide, persist, fold, execute the mirror effect, and
   // hand the remaining effects (pushes) back to the caller.
   function dispatch(command) {
     const t = now();
     const d = Pins.decide(state, command, { now: t, newId: id });
     if (d.error) return { ok: false, error: d.error, pin: command.id ? Pins.get(state, command.id, t) : null, effects: [] };
-    if (!d.events.length) return { ok: true, pin: null, events: [], effects: [] };
-    append(logFile, d.events);
+    if (!d.events.length) return { ok: true, pin: null, removed: d.removed || [], events: [], effects: [] };
+    const pruned = d.events.some((e) => e.type === 'pruned');
     state = d.events.reduce(Pins.apply, state);
+    if (pruned) compact();
+    else append(logFile, d.events);
     const effects = d.events.flatMap((e) => Pins.effects(e, state, t));
-    const roots = new Set(effects.filter((e) => e.kind === 'mirror').map((e) => e.root));
-    for (const r of roots) writeMirror(r, d.id ? [d.id] : d.events.map((e) => e.id));
-    return { ok: true, pin: d.id ? Pins.get(state, d.id, t) : null, events: d.events, effects: effects.filter((e) => e.kind !== 'mirror') };
+    for (const e of effects) {
+      if (e.kind !== 'mirror') continue;
+      if (e.removed) writeMirror(e.root, [], e.removed);
+      else writeMirror(e.root, d.id ? [d.id] : d.events.map((ev) => ev.id).filter(Boolean));
+    }
+    return { ok: true, pin: d.id ? Pins.get(state, d.id, t) : null, removed: d.removed || [], events: d.events, effects: effects.filter((e) => e.kind !== 'mirror') };
   }
 
   function rotate() {

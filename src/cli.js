@@ -49,6 +49,8 @@ const HELP = `
     broizer extension             where the Chrome extension is and how to load it
     broizer view [--session NAME] print the URL that shows an agent's browser live
     broizer share [--app PORT]    tunnel this daemon to another machine (tailcat); share --help
+    broizer clean [--older-than 7d] [--all] [--include-open] [--dry-run]
+                                   remove completed (resolved) comments and compact storage
 
   ${bold('Plumbing')}
     broizer daemon                run the daemon in the foreground
@@ -56,7 +58,7 @@ const HELP = `
     broizer hook prompt|wake      Claude Code hooks (written by init)
     broizer uninstall             remove the login service and broizer MCP entries
 
-  ${dim('Env: BROIZER_PORT (7717), BROIZER_HOME (state + socket), BROIZER_HEADLESS=1')}
+  ${dim('Env: BROIZER_PORT (7717), BROIZER_HOME (state + socket), BROIZER_RETENTION_DAYS (14; 0=off), BROIZER_HEADLESS=1')}
 `;
 
 function flag(args, name) {
@@ -373,13 +375,57 @@ async function cmdStatus() {
   head(green('● running') + dim(`  pid ${i.pid}`));
   row('browsers', i.base);
   row('agents', tilde(i.socket));
-  row('comments', `${i.open_pins} open${i.inbox ? `, ${yellow(i.inbox + ' in the inbox')}` : ''}`);
+  row('comments', `${i.open_pins} open${i.resolved_pins ? `, ${dim(i.resolved_pins + ' resolved')}` : ''}${i.inbox ? `, ${yellow(i.inbox + ' in the inbox')}` : ''}`);
   say('');
   for (const a of i.agents) row(green('●') + ' agent', `${bold(a.agent)} ${dim(tilde(a.project))}`);
   for (const t of i.tabs) row((t.control ? yellow('◉') : '○') + ' tab', `${t.title || t.url} ${dim(t.id)}${t.control ? yellow('  agents may drive') : ''}`);
   for (const s of i.sessions) row(violet('▶') + ' browser', `${bold(s.name)} ${dim(s.headless ? 'headless' : 'headed')} ${s.paused ? yellow('stopped by human') : ''} ${dim(s.tabs.map((t) => t.url).join(', '))}${s.view ? dim(`  watch: ${s.view}`) : ''}${s.live_view ? `\n      ${dim('live view:')} ${s.live_view}` : ''}`);
   if (!i.agents.length && !i.tabs.length && !i.sessions.length) say(`  ${dim('No agents or tabs connected yet.')}`);
   say('');
+}
+
+async function cmdClean(args) {
+  const all = !!flag(args, '--all');
+  const includeOpen = !!flag(args, '--include-open');
+  const dry = !!flag(args, '--dry-run');
+  const olderRaw = flag(args, '--older-than');
+  const { parseDurationMs, decide } = await import('./core/pins.js');
+  let olderThanMs = null;
+  if (olderRaw !== undefined) {
+    if (olderRaw === true) throw new Error('--older-than needs a duration (e.g. 7d, 24h, 30m)');
+    olderThanMs = parseDurationMs(olderRaw);
+    if (olderThanMs === null) throw new Error(`invalid --older-than duration: ${olderRaw} (try e.g. 7d, 24h, 30m)`);
+  }
+  const status = includeOpen ? 'all' : 'resolved';
+  const project = all ? null : P.projectRoot();
+  const scope = all ? 'all' : 'project';
+  const payload = { status, scope, project, olderThanMs, dry };
+
+  const { connectDaemon } = await import('./mcp.js');
+  let res;
+  let d = null;
+  try { d = await connectDaemon({ autostart: false }); } catch {}
+  if (d) {
+    try { res = await d.call('pins.prune', payload); } finally { d.close(); }
+  } else {
+    const { openStore } = await import('./store.js');
+    const store = openStore(path.join(P.stateDir(), 'data'));
+    const cmd = { type: 'prune', status, scope, project, olderThanMs };
+    if (dry) {
+      const dec = decide(store.state, cmd, { now: Date.now() });
+      res = { ok: !dec.error, error: dec.error, removed: (dec.removed || []).length, ids: dec.removed || [], dry: true };
+    } else {
+      const r = store.dispatch(cmd);
+      res = { ok: r.ok, error: r.error, removed: (r.removed || []).length, ids: r.removed || [] };
+    }
+  }
+  if (!res.ok) throw new Error(res.error || 'clean failed');
+  const what = includeOpen ? 'comment(s)' : 'resolved comment(s)';
+  const where = all ? 'across all projects' : `in ${tilde(project)}`;
+  const age = olderRaw ? ` older than ${olderRaw}` : '';
+  if (!res.removed) say(`  ${dim('·')} no ${what} to clean ${where}${age}`);
+  else if (dry) say(`  ${yellow('·')} would remove ${bold(String(res.removed))} ${what} ${where}${age}`);
+  else say(`  ${green('✓')} cleaned ${bold(String(res.removed))} ${what} ${where}${age}`);
 }
 
 // The viewer URL for an agent's browser session. The token rides in the URL
@@ -501,6 +547,7 @@ try {
   else if (cmd === 'install') await cmdInstall(args);
   else if (cmd === 'uninstall') cmdUninstall();
   else if (cmd === 'status') await cmdStatus();
+  else if (cmd === 'clean') await cmdClean(args);
   else if (cmd === 'view') await cmdView(args);
   else if (cmd === 'stop') await cmdStop(args);
   else if (cmd === 'share') process.exitCode = await (await import('./share.js')).cmdShare(args, { say, bold, dim, red, yellow, green });

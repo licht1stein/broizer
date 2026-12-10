@@ -186,6 +186,18 @@ In order:
 Pages opened by an agent's Playwright session always belong to that agent's
 project.
 
+### Cleaning up completed comments
+
+Resolved comments do not accumulate forever:
+
+- **Automatic retention:** the daemon automatically removes resolved comments older
+  than `BROIZER_RETENTION_DAYS` (default `14`; set `0` to disable) and compacts
+  `pins.log.jsonl` + `.feedback/pins/`. Open comments are never auto-deleted.
+- **In the browser:** open the Comments panel → **Resolved** (or **All**) and click
+  **Clear resolved**, or click the trash icon on an individual resolved comment.
+- **From the CLI:** `broizer clean` removes resolved comments for the current project
+  (`--all` across all projects, `--older-than 7d`, `--include-open`, `--dry-run`).
+
 ## How push & live wake work across agents
 
 Clicking **Send** (or posting a reply/reopen in a thread) wakes the agent immediately:

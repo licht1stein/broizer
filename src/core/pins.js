@@ -9,9 +9,29 @@
 // replaying the log is deterministic.
 
 export const LEASE_DEFAULT = 600;
+export const RETENTION_DEFAULT_DAYS = 14;
 const MAX_TEXT = 4000;
 const MAX_THREAD = 200;
 const ID_RE = /^p_[a-z0-9]{6,40}$/;
+
+// Parse a human duration like "7d", "24h", "30m", "60s" (or plain days) -> ms.
+export function parseDurationMs(input) {
+  if (input === null || input === undefined || input === '') return null;
+  if (typeof input === 'number') return Number.isFinite(input) && input >= 0 ? input : null;
+  const s = String(input).trim().toLowerCase();
+  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)?$/.exec(s);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n < 0) return null;
+  const unit = m[2] || 'd';
+  const mult = unit === 'ms' ? 1
+    : unit.startsWith('s') ? 1000
+    : unit.startsWith('m') ? 60_000
+    : unit.startsWith('h') ? 3_600_000
+    : unit.startsWith('w') ? 7 * 86_400_000
+    : 86_400_000;
+  return Math.round(n * mult);
+}
 
 export const initialState = () => ({ pins: {}, order: [] });
 
@@ -176,6 +196,39 @@ const COMMANDS = {
     if (p.status !== 'resolved') return fail('pin is not resolved');
     return one({ type: 'reopened', at: iso(now), id: p.id, by: c.by || 'You' }, { id: p.id });
   },
+
+  // Remove completed (or selected) comments from state and log.
+  // Defaults to status: 'resolved' so open work is never deleted accidentally.
+  prune(state, c, { now }) {
+    const status = c.status || 'resolved';
+    if (!STATUS[status]) return fail('unknown status: ' + status);
+    const byStatus = STATUS[status];
+    const byScope = SCOPE[c.scope || 'all'] || SCOPE.all;
+    const onlyIds = Array.isArray(c.ids) && c.ids.length ? new Set(c.ids) : null;
+    const cutoff = typeof c.olderThanMs === 'number' && Number.isFinite(c.olderThanMs) && c.olderThanMs > 0
+      ? now - c.olderThanMs
+      : null;
+    const ids = [];
+    const byOrigin = {};
+    const byProject = {};
+    for (const id of state.order) {
+      const p = view(state.pins[id], now);
+      if (!p) continue;
+      if (onlyIds && !onlyIds.has(id)) continue;
+      if (!byStatus(p)) continue;
+      if (!byScope(p, c.project || null)) continue;
+      if (c.origin && p.origin !== c.origin) continue;
+      if (cutoff !== null) {
+        const ts = Date.parse(p.resolved_at || p.created_at || '');
+        if (!Number.isFinite(ts) || ts > cutoff) continue;
+      }
+      ids.push(id);
+      if (p.origin) (byOrigin[p.origin] ||= []).push(id);
+      if (p.project) (byProject[p.project] ||= []).push(id);
+    }
+    if (!ids.length) return { events: [], removed: [] };
+    return one({ type: 'pruned', at: iso(now), ids, byOrigin, byProject }, { removed: ids });
+  },
 };
 
 export const COMMAND_NAMES = Object.keys(COMMANDS);
@@ -192,7 +245,7 @@ const say = (at, kind, author, message) => ({ at, from: 'system', kind, author, 
 const pushThread = (pin, ...entries) => [...(pin.thread || []), ...entries].slice(-MAX_THREAD);
 
 const APPLY = {
-  created: (pins, e) => ({ ...pins, [e.pin.id]: { ...e.pin, rev: 1 } }),
+  created: (pins, e) => ({ ...pins, [e.pin.id]: { ...e.pin, rev: e.pin.rev || 1 } }),
   claimed: (pins, e, p) => ({
     ...pins,
     [e.id]: {
@@ -221,6 +274,17 @@ const APPLY = {
 };
 
 export function apply(state, e) {
+  if (e && e.type === 'pruned') {
+    const drop = new Set(Array.isArray(e.ids) ? e.ids : []);
+    if (!drop.size) return state;
+    const pins = {};
+    const order = [];
+    for (const id of state.order) {
+      if (drop.has(id)) continue;
+      if (state.pins[id]) { pins[id] = state.pins[id]; order.push(id); }
+    }
+    return { pins, order };
+  }
   const fn = APPLY[e && e.type];
   if (!fn) return state; // unknown/corrupt events are ignored on replay
   if (e.type === 'created') {
@@ -237,6 +301,13 @@ export function apply(state, e) {
 
 export const replay = (events, state = initialState()) => events.reduce(apply, state);
 
+// Snapshot surviving pins as minimal `created` events so pins.log.jsonl can be
+// compacted after pruning without losing any thread or revision history.
+export const compactEvents = (state) => state.order
+  .map((id) => state.pins[id])
+  .filter(Boolean)
+  .map((pin) => ({ type: 'created', at: pin.created_at, pin }));
+
 // --------------------------------------------------------------- effects
 
 // What should happen in the world after an event, as data. The daemon's shell
@@ -247,6 +318,12 @@ export const replay = (events, state = initialState()) => events.reduce(apply, s
 //   { kind: 'wake', project }                  resolve hook waiters
 // An adopted pin wakes its new project's hooks (it was only in the inbox).
 export function effects(e, state, now) {
+  if (e.type === 'pruned') {
+    return [
+      ...Object.entries(e.byOrigin || {}).map(([origin, ids]) => ({ kind: 'pages', origin, msg: { type: 'pruned', ids } })),
+      ...Object.entries(e.byProject || {}).map(([root, removed]) => ({ kind: 'mirror', root, removed })),
+    ];
+  }
   const id = e.type === 'created' ? e.pin.id : e.id;
   const pin = get(state, id, now);
   if (!pin) return [];
@@ -291,7 +368,7 @@ export function coalesce(list) {
 // the agent asked in the thread). `mark` is that session's memory, plain data:
 //   { since: pin count when it first waited, seen: [pin ids], replies: { id: activity count heard } }
 
-export const wakeMark = (state) => ({ since: state.order.length, seen: [], replies: Object.fromEntries(state.order.map((id) => [id, activity(state.pins[id]).length])) });
+export const wakeMark = (state) => ({ known: [...state.order], seen: [], replies: Object.fromEntries(state.order.map((id) => [id, activity(state.pins[id]).length])) });
 
 const toMessage = (t) => (t.from === 'system' ? 'reopened the comment' : t.message);
 const agentBefore = (p, t) => {
@@ -301,9 +378,8 @@ const agentBefore = (p, t) => {
 
 // -> { pins: [new comments], replies: [{ pin, messages, asked }] }
 export function wakeItems(state, mark, project, now) {
-  const newer = new Set(state.order.slice(mark.since));
-  const seen = new Set(mark.seen);
-  const pins = list(state, { status: 'pending', scope: 'mine', project, limit: 1000 }, now).filter((p) => newer.has(p.id) && !seen.has(p.id));
+  const seen = new Set([...(mark.known || []), ...(mark.seen || [])]);
+  const pins = list(state, { status: 'pending', scope: 'mine', project, limit: 1000 }, now).filter((p) => !seen.has(p.id));
   const fresh = new Set(pins.map((p) => p.id));
   const replies = [];
   for (const id of state.order) {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { initProject } from '../src/cli.js';
+import { connectUnix } from '../src/rpc.js';
 import { daemon, tmpDir, project, pinEvent, post, sleep, until, CLI } from './helpers.js';
 
 function run(args, { input, env = {}, cwd } = {}) {
@@ -252,4 +253,65 @@ test('Claude Code plugin files are valid and match what init writes', () => {
   initProject(root, { useGlobal: true });
   const local = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf8')).hooks;
   assert.deepEqual(hooks, local);
+});
+
+test('clean CLI, POST /pins/clear, and retention auto-prune remove old resolved comments cleanly', async (t) => {
+  const rootA = project(tmpDir('tt-clean'), 'shop', { origins: ['http://localhost:3000'] });
+  const rootB = project(tmpDir('tt-clean'), 'blog', { origins: ['http://localhost:4000'] });
+  const d = await daemon();
+  t.after(() => d.close());
+  const env = { BROIZER_HOME: d.home, BROIZER_PORT: String(d.port) };
+
+  // Register both projects with their origins (as broizer mcp does).
+  const c = await connectUnix(d.socket);
+  t.after(() => c.close());
+  await c.call('hello', { root: rootA, name: 'shop', origins: ['http://localhost:3000'], agent: 'a@shop' });
+  await c.call('hello', { root: rootB, name: 'blog', origins: ['http://localhost:4000'], agent: 'b@blog' });
+
+  const evA = await post(d.base, '/events', { events: [pinEvent({ comment: 'A done' }), pinEvent({ comment: 'A open' })] }, { origin: 'http://localhost:3000' });
+  const evB = await post(d.base, '/events', { events: [pinEvent({ comment: 'B done', url: 'http://localhost:4000/' })] }, { origin: 'http://localhost:4000' });
+  const [aDone, aOpen] = evA.body.pins;
+  const [bDone] = evB.body.pins;
+  await post(d.base, `/pins/${aDone.id}/resolve`, {}, { origin: 'http://localhost:3000' });
+  await post(d.base, `/pins/${bDone.id}/resolve`, {}, { origin: 'http://localhost:4000' });
+
+  // Dry run reports count without deleting.
+  const dry = await run(['clean', '--dry-run'], { cwd: rootA, env });
+  assert.equal(dry.code, 0, dry.err);
+  assert.match(dry.err, /would remove 1 resolved/);
+  assert.equal(d.store.list({ status: 'resolved' }).length, 2);
+
+  // `broizer clean` in rootA only removes rootA's resolved comment, leaving rootA open and rootB resolved intact.
+  const cleanA = await run(['clean'], { cwd: rootA, env });
+  assert.equal(cleanA.code, 0, cleanA.err);
+  assert.match(cleanA.err, /cleaned 1 resolved/);
+  assert.deepEqual(d.store.list({ status: 'all' }).map((p) => p.id), [aOpen.id, bDone.id]);
+
+  // POST /pins/clear clears resolved comments for its own origin only.
+  const cleared = await post(d.base, '/pins/clear', {}, { origin: 'http://localhost:4000' });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.removed, 1);
+  assert.deepEqual(cleared.body.ids, [bDone.id]);
+  assert.deepEqual(d.store.list({ status: 'all' }).map((p) => p.id), [aOpen.id]);
+
+  // Offline clean (--include-open --all) works even when the daemon is not running.
+  await d.close();
+  const offline = await run(['clean', '--all', '--include-open'], { cwd: rootA, env });
+  assert.equal(offline.code, 0, offline.err);
+  assert.match(offline.err, /cleaned 1 comment/);
+
+  // Auto-prune on daemon startup removes resolved comments older than retentionDays, keeping recent ones and open ones.
+  const oldHome = tmpDir('tt-retention');
+  let clock = Date.parse('2026-11-01T00:00:00Z');
+  const d1 = await daemon({ home: oldHome, now: () => clock, retentionDays: 0 });
+  const r1 = await post(d1.base, '/events', { events: [pinEvent({ comment: 'ancient done' }), pinEvent({ comment: 'ancient open' })] }, { origin: 'http://localhost:3000' });
+  await post(d1.base, `/pins/${r1.body.pins[0].id}/resolve`, {}, { origin: 'http://localhost:3000' });
+  clock += 20 * 86_400_000;
+  const r2 = await post(d1.base, '/events', { events: [pinEvent({ comment: 'fresh done' })] }, { origin: 'http://localhost:3000' });
+  await post(d1.base, `/pins/${r2.body.pins[0].id}/resolve`, {}, { origin: 'http://localhost:3000' });
+  await d1.close();
+
+  const d2 = await daemon({ home: oldHome, now: () => clock + 86_400_000, retentionDays: 14 });
+  t.after(() => d2.close());
+  assert.deepEqual(d2.store.list({ status: 'all' }).map((p) => p.comment), ['ancient open', 'fresh done']);
 });

@@ -375,6 +375,7 @@
   function liveOpen() { setConn(true); registerTab(); loadPins(); }
   function liveMsg(msg) {
     if (msg.type === 'pin') upsert(msg.pin, msg.event);
+    else if (msg.type === 'pruned') removePins(msg.ids || []);
     else if (msg.type === 'agents') setAgents(msg.agents || []);
     else if (msg.type === 'cmd') runCmd(msg);
   }
@@ -398,7 +399,14 @@
     };
   }
   function loadPins() {
-    api('GET', '/pins').then(function (r) { (r.pins || []).forEach(function (p) { upsert(p, 'load'); }); }, function () {});
+    api('GET', '/pins').then(function (r) {
+      var list = r.pins || [];
+      var keep = {};
+      list.forEach(function (p) { keep[p.id] = 1; upsert(p, 'load'); });
+      var gone = [];
+      for (var id in pins) if (!keep[id]) gone.push(id);
+      if (gone.length) removePins(gone);
+    }, function () {});
   }
 
   // ===================================================================== UI
@@ -500,9 +508,11 @@
     '.panel{position:fixed;top:var(--pt,12px);right:12px;bottom:var(--pb,calc(var(--ch,44px) + 26px));width:340px;max-width:calc(100vw - 24px);background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;transform:translateX(calc(100% + 24px));transition:transform .3s cubic-bezier(.2,.9,.3,1);pointer-events:auto}',
     '.panel.open{transform:none}',
     '.ph{display:flex;align-items:center;gap:8px;padding:12px 10px 10px 16px}.ph h3{all:unset;flex:1;font-weight:700;font-size:15px}',
+    '.pclear{display:none;height:26px;padding:0 9px;border-radius:8px;font-size:12px;font-weight:600;color:var(--muted);background:var(--bg2);transition:background .12s,color .12s}.pclear.show{display:inline-flex;align-items:center;gap:4px}.pclear:hover{background:rgba(239,68,68,.14);color:#ef4444}',
     '.seg{display:flex;margin:0 14px 8px;padding:3px;border-radius:10px;background:var(--bg2)}.seg button{flex:1;height:28px;border-radius:8px;color:var(--muted);font-weight:600}.seg button.on{background:var(--bg);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12)}',
     '.list{flex:1;overflow:auto;padding:4px 8px 10px}',
-    '.it{display:flex;gap:10px;padding:10px 8px;border-radius:10px;cursor:pointer;transition:background .12s}.it:hover{background:var(--bg2)}',
+    '.it{display:flex;align-items:flex-start;gap:10px;padding:10px 8px;border-radius:10px;cursor:pointer;transition:background .12s}.it:hover{background:var(--bg2)}',
+    '.it .del{flex:none;width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--muted);opacity:0;transition:opacity .12s,background .12s,color .12s}.it:hover .del{opacity:1}.it .del:hover{background:rgba(239,68,68,.14);color:#ef4444}.it .del svg{width:14px;height:14px}',
     '.it .num{flex:none;width:24px;height:24px;border-radius:50% 50% 50% 3px;background:var(--accent);color:#fff;font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center}',
     '.it .num.claimed{background:var(--amber)}.it .num.resolved{background:var(--green)}',
     '.it .c{min-width:0;flex:1}.it .c .x{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
@@ -543,7 +553,7 @@
     '<div class="ui">' +
     '<div class="layer"><div class="hover-box"></div><div class="drag"></div><div class="pins"></div></div>' +
     '<div class="aring"></div><div class="acur">' + ICON.cursor + '<span class="tag"></span></div>' +
-    '<div class="panel"><div class="ph"><h3>Comments</h3><button class="ib pclose" title="Close">' + ICON.close + '</button></div>' +
+    '<div class="panel"><div class="ph"><h3>Comments</h3><button class="pclear" title="Remove all resolved comments on this site">Clear resolved</button><button class="ib pclose" title="Close">' + ICON.close + '</button></div>' +
     '<div class="seg"><button data-f="open" class="on">Open</button><button data-f="resolved">Resolved</button><button data-f="all">All</button></div><div class="list"></div></div>' +
     '<div class="cl"><div class="tb">' +
     '<button class="pill" title="Click to collapse / expand \u00b7 drag to move"><span class="dot" title="broizer daemon"></span><span class="pl">broizer</span><span class="agd" title="An agent is driving"></span><span class="bdg open" title="Open comments"></span><span class="bdg dr" title="Unsent drafts"></span>' + ICON.chev + '</button>' +
@@ -561,7 +571,7 @@
   var $ = function (s) { return shadow.querySelector(s); };
   var E = {
     ui: $('.ui'), layer: $('.layer'), pinsLayer: $('.pins'), hover: $('.hover-box'), drag: $('.drag'), tb: $('.tb'), bc: $('.bc'), bl: $('.bl'), count: $('.count'),
-    dot: $('.dot'), presence: $('.presence'), bd: $('.bd'), panel: $('.panel'), list: $('.list'), strip: $('.strip'), who: $('.who'), what: $('.what'), sbtn: $('.sbtn'),
+    dot: $('.dot'), presence: $('.presence'), bd: $('.bd'), panel: $('.panel'), pclear: $('.pclear'), list: $('.list'), strip: $('.strip'), who: $('.who'), what: $('.what'), sbtn: $('.sbtn'),
     acur: $('.acur'), atag: $('.acur .tag'), aring: $('.aring'),
     cl: $('.cl'), pill: $('.pill'), bopen: $('.bdg.open'), bdr: $('.bdg.dr'), mstop: $('.mini.stop'), msend: $('.mini.send'),
     db: $('.db'), dbt: $('.db .t'), dk: $('.db .dk'), dd: $('.db .dd'), bh: $('.bh'), send: $('.sendall')
@@ -1024,6 +1034,12 @@
       rb.title = p.status === 'resolved' ? 'Reopen' : 'Resolve';
       rb.addEventListener('click', function () { api('POST', '/pins/' + p.id + '/' + (p.status === 'resolved' ? 'reopen' : 'resolve'), {}).then(function (r) { upsert(r.pin, 'human'); }, function (e) { toast(e.message); }); });
       hd.appendChild(rb);
+      var delb = el('button', 'ib delpin');
+      delb.innerHTML = ICON.trash;
+      delb.title = 'Delete resolved comment';
+      delb.style.display = p.status === 'resolved' ? '' : 'none';
+      delb.addEventListener('click', function () { clearResolved(p.id); });
+      hd.appendChild(delb);
     }
     var mb = el('button', 'ib');
     mb.innerHTML = ICON.minus;
@@ -1112,7 +1128,29 @@
     msgs.scrollTop = msgs.scrollHeight;
     var rb = ui.bubble.querySelector('.ib.ok');
     if (rb) { rb.innerHTML = p.status === 'resolved' ? ICON.undo : ICON.check; rb.title = p.status === 'resolved' ? 'Reopen' : 'Resolve'; }
+    var delb = ui.bubble.querySelector('.ib.delpin');
+    if (delb) delb.style.display = p.status === 'resolved' ? '' : 'none';
     placeBubble();
+  }
+
+  function removePins(ids) {
+    if (!ids || !ids.length) return;
+    var drop = {};
+    ids.forEach(function (id) {
+      drop[id] = 1;
+      delete pins[id];
+      delete ui.els[id];
+      delete ui.seen[id];
+    });
+    if (ui.openId && drop[ui.openId]) closeBubble();
+    renderMarkers();
+    renderPanel();
+  }
+  function clearResolved(id) {
+    api('POST', '/pins/clear', id ? { id: id } : {}).then(function (r) {
+      removePins((r && r.ids && r.ids.length) ? r.ids : (id ? [id] : []));
+      if (r && r.removed) toast(id ? 'Deleted resolved comment' : ('Cleared ' + r.removed + ' resolved comment' + (r.removed === 1 ? '' : 's')));
+    }, function (e) { toast(e.message); });
   }
 
   // -------------------------------------------------------------- panel
@@ -1124,6 +1162,10 @@
     var segs = shadow.querySelectorAll('.seg button');
     segs[0].textContent = 'Open ' + open;
     segs[1].textContent = 'Resolved ' + res;
+    if (E.pclear) {
+      E.pclear.classList.toggle('show', res > 0 && ui.filter !== 'open');
+      E.pclear.textContent = 'Clear resolved (' + res + ')';
+    }
     if (!ui.panel) return;
     var list = all.filter(function (p) { return ui.filter === 'all' || (ui.filter === 'resolved' ? p.status === 'resolved' : p.status !== 'resolved'); })
       .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
@@ -1142,6 +1184,13 @@
       meta.appendChild(document.createTextNode('  ' + (replies > 0 ? replies + (replies === 1 ? ' reply · ' : ' replies · ') : '') + path + ' · ' + ago(p.created_at)));
       c.appendChild(meta);
       it.appendChild(c);
+      if (p.status === 'resolved') {
+        var del = el('button', 'del');
+        del.innerHTML = ICON.trash;
+        del.title = 'Delete resolved comment';
+        del.addEventListener('click', function (ev) { ev.stopPropagation(); clearResolved(p.id); });
+        it.appendChild(del);
+      }
       it.addEventListener('click', function () { jump(p); });
       E.list.appendChild(it);
     });
@@ -1168,6 +1217,7 @@
     });
   });
   $('.pclose').addEventListener('click', function () { togglePanel(false); });
+  if (E.pclear) E.pclear.addEventListener('click', function () { clearResolved(); });
 
   // ----------------------------------------------------------- updates
   var choreoSeq = 0;

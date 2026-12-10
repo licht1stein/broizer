@@ -92,3 +92,24 @@ test('ingest: comments sent together become one push, but stay separate pins', (
   const f = store.ingest([pinEvent({ batch: { id: '../x', size: 9, index: 1 } })], { origin: 'http://localhost:3000', pageKey: pk });
   assert.equal(f.pins[0].batch, null);
 });
+
+test('prune compacts pins.log.jsonl, deletes mirrored pin files, and survives reload', () => {
+  const { base, store, clock } = setup();
+  const root = project(base, 'shop');
+  const [p1, p2] = store.ingest([pinEvent({ comment: 'done one' }), pinEvent({ comment: 'keep open' })], { origin: 'http://localhost:3000', project: root, pageKey: pk }).pins;
+  store.dispatch({ type: 'claim', id: p1.id, agent: 'a' });
+  store.dispatch({ type: 'resolve', id: p1.id, agent: 'a', note: 'fixed' });
+  const log = path.join(base, 'data', 'pins.log.jsonl');
+  assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 4);
+  assert.ok(fs.existsSync(path.join(root, '.feedback', 'pins', `${p1.id}.json`)));
+
+  const r = store.dispatch({ type: 'prune', status: 'resolved', scope: 'project', project: root });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.removed, [p1.id]);
+  assert.ok(!fs.existsSync(path.join(root, '.feedback', 'pins', `${p1.id}.json`)), 'mirrored resolved pin file deleted');
+  assert.ok(fs.existsSync(path.join(root, '.feedback', 'pins', `${p2.id}.json`)), 'open pin file kept');
+  assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 1, 'pins.log.jsonl compacted to surviving pins');
+
+  const reloaded = openStore(path.join(base, 'data'), { now: clock.now });
+  assert.deepEqual(reloaded.list({ status: 'all' }).map((p) => p.id), [p2.id]);
+});

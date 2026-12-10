@@ -189,6 +189,17 @@ export async function startDaemon(opts = {}) {
       send(res, 200, { accepted: out.accepted, rejected: out.rejected, pins: out.pins.map(Pins.publicPin) }, cors);
     }],
     ['GET', /^\/pins$/, ({ res, origin, cors }) => send(res, 200, { pins: origin ? store.list({ status: 'all', origin, limit: 1000 }).map(Pins.publicPin) : [] }, cors)],
+    ['POST', /^\/pins\/clear$/, ({ res, body, origin, cors }) => {
+      if (!origin) return send(res, 400, { error: 'origin is required' }, cors);
+      const olderThanMs = body?.older_than != null ? Pins.parseDurationMs(body.older_than) : null;
+      if (body?.older_than != null && olderThanMs === null) return send(res, 400, { error: 'invalid older_than duration' }, cors);
+      const ids = body?.id ? [String(body.id)] : null;
+      const r = store.dispatch({ type: 'prune', status: 'resolved', origin, ids, olderThanMs });
+      if (!r.ok) return send(res, 400, { ok: false, error: r.error }, cors);
+      execute(r.effects);
+      if (r.removed.length) log(`cleared ${r.removed.length} resolved comment(s) on ${origin}`);
+      send(res, 200, { ok: true, removed: r.removed.length, ids: r.removed }, cors);
+    }],
     ['POST', /^\/pins\/(p_[a-z0-9]+)\/(reply|resolve|reopen)$/, ({ res, body, origin, cors }, [, id, verb]) => {
       const pin = store.get(id);
       if (!pin || pin.origin !== origin) return send(res, 404, { error: 'no such pin' }, cors);
@@ -452,9 +463,30 @@ export async function startDaemon(opts = {}) {
       version: VERSION, pid: process.pid, base: baseUrl, socket: sock, home,
       projects, agents: [...agents].map((c) => c.meta),
       tabs: [...tabs.values()].filter((t) => hasSse(t.id)).map(({ id, url, title, project, control, session }) => ({ id, url, title, project, control: !!control, session })),
-      sessions: browsers.list(), open_pins: store.list({ status: 'open' }).length, inbox: store.list({ status: 'pending', scope: 'inbox' }).length,
+      sessions: browsers.list(), open_pins: store.list({ status: 'open', limit: 1000 }).length, resolved_pins: store.list({ status: 'resolved', limit: 1000 }).length, inbox: store.list({ status: 'pending', scope: 'inbox', limit: 1000 }).length,
     }),
     'pins.list': (p, conn) => ({ notice: UNTRUSTED_NOTICE, pins: store.list({ status: p.status || 'pending', scope: p.scope || 'mine', project: conn.meta?.project || null, limit: p.limit }) }),
+    'pins.prune'(p, conn) {
+      const cmd = {
+        type: 'prune',
+        status: p.status || 'resolved',
+        scope: p.scope || (p.project ? 'project' : 'all'),
+        project: p.project ?? (p.scope === 'project' ? conn.meta?.project || null : null),
+        origin: p.origin || null,
+        ids: Array.isArray(p.ids) ? p.ids : null,
+        olderThanMs: typeof p.olderThanMs === 'number' ? p.olderThanMs : null,
+      };
+      if (p.dry) {
+        const d = Pins.decide(store.state, cmd, { now: now() });
+        if (d.error) return { ok: false, error: d.error, removed: 0, ids: [] };
+        return { ok: true, removed: (d.removed || []).length, ids: d.removed || [], dry: true };
+      }
+      const r = store.dispatch(cmd);
+      if (!r.ok) return { ok: false, error: r.error, removed: 0, ids: [] };
+      execute(r.effects);
+      if (r.removed.length) log(`cleaned ${r.removed.length} comment(s)`);
+      return { ok: true, removed: r.removed.length, ids: r.removed };
+    },
     'pins.get'(p) {
       const it = store.item(p.id, { context: p.context });
       if (!it) throw new Error('no such pin: ' + p.id);
@@ -557,11 +589,27 @@ export async function startDaemon(opts = {}) {
   const infoPath = path.join(home, 'daemon.json');
   fs.writeFileSync(infoPath, JSON.stringify(info, null, 2), { mode: 0o600 });
 
+  // Automatic retention cleanup for old resolved comments (default 14 days; 0 disables).
+  const rawRetention = opts.retentionDays ?? (process.env.BROIZER_RETENTION_DAYS !== undefined && process.env.BROIZER_RETENTION_DAYS !== '' ? Number(process.env.BROIZER_RETENTION_DAYS) : Pins.RETENTION_DEFAULT_DAYS);
+  const retentionDays = Number.isFinite(rawRetention) && rawRetention > 0 ? rawRetention : 0;
+  const runAutoPrune = () => {
+    if (!retentionDays) return;
+    const r = store.dispatch({ type: 'prune', status: 'resolved', olderThanMs: retentionDays * 86_400_000 });
+    if (r.ok && r.removed.length) {
+      execute(r.effects);
+      log(`auto-cleaned ${r.removed.length} resolved comment(s) older than ${retentionDays}d`);
+    }
+  };
+  runAutoPrune();
+  const pruneTimer = retentionDays ? setInterval(runAutoPrune, 3_600_000) : null;
+  pruneTimer?.unref?.();
+
   return {
     ...info, store, browsers, views, tabs, secret,
     get projects() { return projects; },
     route,
     async close() {
+      if (pruneTimer) clearInterval(pruneTimer);
       for (const s of sse) s.end?.();
       for (const h of hubs.values()) h.res.end();
       for (const c of agents) c.socket.destroy();

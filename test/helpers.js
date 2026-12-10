@@ -23,7 +23,7 @@ export function project(base, name, config) {
 // A daemon on an ephemeral port with its own state dir and socket.
 export async function daemon(opts = {}) {
   const home = opts.home || tmpDir('tt-home');
-  const d = await startDaemon({ home, port: 0, socket: path.join(home, 'agent.sock'), secret: 'test-secret-123', log: () => {}, cwdForPort: () => null, wakeClient: () => Promise.resolve({ ok: false, why: 'test' }), ...opts });
+  const d = await startDaemon({ home, port: 0, socket: path.join(home, 'agent.sock'), secret: 'test-secret-123', log: () => {}, cwdForPort: () => null, retentionDays: 0, wakeClient: () => Promise.resolve({ ok: false, why: 'test' }), ...opts });
   d.home = home;
   return d;
 }
