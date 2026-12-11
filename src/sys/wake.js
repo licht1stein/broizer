@@ -7,11 +7,11 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pickOpencodeSession } from '../core/agents.js';
-import { findOnPath } from './launch.js';
+import { findOnPath, defaultSearchPath } from './launch.js';
 
 const execFileAsync = promisify(execFile);
 
-export async function wakeOpencode({ root, sessionId = null, message, env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, env.PATH) } = {}) {
+export async function wakeOpencode({ root, sessionId = null, message, env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, defaultSearchPath({ env })) } = {}) {
   const bin = which('opencode');
   if (!bin || !message || (!sessionId && !root)) return { ok: false, why: 'missing' };
   let id = sessionId ? String(sessionId).trim() : '';
@@ -73,7 +73,7 @@ export function findCodexThread({ root, home = os.homedir(), env = process.env }
   return null;
 }
 
-export async function wakeCodex({ root, sessionId = null, message, home = os.homedir(), env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, env.PATH) } = {}) {
+export async function wakeCodex({ root, sessionId = null, message, home = os.homedir(), env = process.env, exec = execFileAsync, which = (b) => findOnPath(b, defaultSearchPath({ env, home })) } = {}) {
   const bin = which('codex');
   if (!bin || !message || (!sessionId && !root)) return { ok: false, why: 'missing' };
   const thread = (sessionId && String(sessionId).trim()) || findCodexThread({ root, home, env });

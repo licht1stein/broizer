@@ -32,27 +32,72 @@ export function findOnPath(cmd, pathEnv = process.env.PATH || '') {
   return null;
 }
 
-export function installedAgents({ env = process.env } = {}) {
-  return detectAgents((b) => findOnPath(b, env.PATH));
+// macOS launchd and Linux systemd user services often run with a stripped PATH
+// (/usr/bin:/bin) that omits Homebrew, ~/.local/bin, ~/.opencode/bin, etc.
+// Append standard user/Homebrew bin dirs after env.PATH so daemon-side agent
+// discovery, MCP setup, and wake bridges always find installed CLIs.
+export function defaultSearchPath({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
+  const extras = platform === 'darwin'
+    ? [
+        '/opt/homebrew/bin',
+        '/opt/homebrew/sbin',
+        '/usr/local/bin',
+        path.join(home, '.local', 'bin'),
+        path.join(home, '.opencode', 'bin'),
+        path.join(home, '.bun', 'bin'),
+        path.join(home, '.npm-global', 'bin'),
+        path.join(home, '.cargo', 'bin'),
+        path.join(home, '.nix-profile', 'bin'),
+      ]
+    : [
+        path.join(home, '.local', 'bin'),
+        path.join(home, '.opencode', 'bin'),
+        path.join(home, '.bun', 'bin'),
+        path.join(home, '.npm-global', 'bin'),
+        path.join(home, '.cargo', 'bin'),
+        path.join(home, '.nix-profile', 'bin'),
+        '/usr/local/bin',
+      ];
+  const seen = new Set();
+  const out = [];
+  for (const d of [...String(env.PATH || '').split(path.delimiter), ...extras]) {
+    if (!d || seen.has(d)) continue;
+    seen.add(d);
+    out.push(d);
+  }
+  return out.join(path.delimiter);
 }
 
-export function defaultBroizerCmd({ bare = false, cli = CLI_PATH, env = process.env, execPath = process.execPath } = {}) {
+export function installedAgents({ env = process.env, home = os.homedir(), platform = process.platform, strictPath = false } = {}) {
+  const search = strictPath ? (env.PATH || '') : defaultSearchPath({ env, home, platform });
+  return detectAgents((b) => findOnPath(b, search));
+}
+
+export function defaultBroizerCmd({ bare = false, cli = CLI_PATH, env = process.env, home = os.homedir(), platform = process.platform, execPath = process.execPath } = {}) {
+  const search = defaultSearchPath({ env, home, platform });
   const realOrNull = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
-  const pathDirs = String(env.PATH || '').split(path.delimiter).filter(Boolean);
+  const pathDirs = search.split(path.delimiter).filter(Boolean);
   const { node } = stableNode({ execPath, pathDirs, resolve: realOrNull });
-  return initCommand({ bare, cli, node, onPath: !!findOnPath('broizer', env.PATH) });
+  const broizerBin = findOnPath('broizer', search);
+  // On macOS, GUI apps (Antigravity, Cursor, OpenCode, Claude Desktop) often
+  // omit /opt/homebrew/bin from PATH. Use the stable Homebrew/usr-local path
+  // for global user configs unless --bare was requested.
+  if (!bare && platform === 'darwin' && broizerBin && !/^\/nix\/store\//.test(broizerBin)) {
+    return { cmd: [broizerBin], why: 'stable macOS path (works in GUI apps and launchd)' };
+  }
+  return initCommand({ bare, cli, node, onPath: !!broizerBin });
 }
 
-export function inspectGlobalMcp({ home = os.homedir(), env = process.env, installed, cmd, bare = false } = {}) {
-  const resolved = cmd ? { cmd, why: 'explicit' } : defaultBroizerCmd({ bare, env });
-  const avail = installed ?? installedAgents({ env });
+export function inspectGlobalMcp({ home = os.homedir(), env = process.env, platform = process.platform, installed, cmd, bare = false } = {}) {
+  const resolved = cmd ? { cmd, why: 'explicit' } : defaultBroizerCmd({ bare, env, home, platform });
+  const avail = installed ?? installedAgents({ env, home, platform });
   const readAbs = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
   const plan = planGlobalAgentConfigs({ installed: avail, home, env, cmd: resolved.cmd, readFile: readAbs });
   return { cmd: resolved.cmd, why: resolved.why, plan };
 }
 
-export function setupGlobalMcp({ home = os.homedir(), env = process.env, installed, cmd, bare = false, dry = false } = {}) {
-  const { cmd: usedCmd, why, plan } = inspectGlobalMcp({ home, env, installed, cmd, bare });
+export function setupGlobalMcp({ home = os.homedir(), env = process.env, platform = process.platform, installed, cmd, bare = false, dry = false } = {}) {
+  const { cmd: usedCmd, why, plan } = inspectGlobalMcp({ home, env, platform, installed, cmd, bare });
   const configured = [];
   const already = [];
   const skipped = [];
@@ -82,7 +127,7 @@ export function launchAgent({
   env = process.env,
   platform = process.platform,
   spawn = defaultSpawn,
-  which = (b) => findOnPath(b, env.PATH),
+  which = (b) => findOnPath(b, defaultSearchPath({ env, platform })),
   installed,
 } = {}) {
   const avail = installed || detectAgents(which);
@@ -92,7 +137,8 @@ export function launchAgent({
     return { ok: false, status: 404, error: `project directory does not exist: ${plan.project.root}` };
   }
   try {
-    const child = spawn(plan.spawn.bin, plan.spawn.args, { cwd: plan.spawn.cwd, env, detached: true, stdio: 'ignore' });
+    const childEnv = { ...env, PATH: defaultSearchPath({ env, platform }) };
+    const child = spawn(plan.spawn.bin, plan.spawn.args, { cwd: plan.spawn.cwd, env: childEnv, detached: true, stdio: 'ignore' });
     child.on?.('error', () => {});
     child.unref?.();
     return {

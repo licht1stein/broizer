@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { initProject } from '../src/cli.js';
+import { defaultSearchPath, defaultBroizerCmd } from '../src/sys/launch.js';
 import { connectUnix } from '../src/rpc.js';
 import { daemon, tmpDir, project, pinEvent, post, sleep, until, CLI } from './helpers.js';
 
@@ -156,11 +157,26 @@ test('stop --purge stops the daemon and deletes its state dir (secret, pins log,
   assert.match(refused.err, /refusing/);
 });
 
-test('install --dry-run prints the service definition', async () => {
+test('install --dry-run prints the service definition with PATH', async () => {
   const r = await run(['install', '--dry-run'], { env: { BROIZER_HOME: tmpDir('tt-inst') } });
   assert.equal(r.code, 0);
-  assert.match(r.out + r.err, process.platform === 'darwin' ? /<plist/ : /Restart=always/);
+  assert.match(r.out + r.err, process.platform === 'darwin' ? /<plist[\s\S]*<key>PATH<\/key>/ : /Restart=always[\s\S]*Environment="PATH=/);
   assert.match(r.out + r.err, /cli\.js daemon/);
+});
+
+test('defaultSearchPath + defaultBroizerCmd: includes macOS Homebrew/user bin dirs and resolves stable macOS path', () => {
+  const macPath = defaultSearchPath({ env: { PATH: '/usr/bin:/bin' }, home: '/Users/ada', platform: 'darwin' });
+  assert.match(macPath, /\/opt\/homebrew\/bin/);
+  assert.match(macPath, /\/Users\/ada\/\.local\/bin/);
+  assert.match(macPath, /\/Users\/ada\/\.opencode\/bin/);
+
+  const fakeBin = tmpDir('tt-mac-bin');
+  const broizerBin = path.join(fakeBin, 'broizer');
+  fs.writeFileSync(broizerBin, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const resolved = defaultBroizerCmd({ env: { PATH: fakeBin }, home: '/Users/ada', platform: 'darwin' });
+  assert.deepEqual(resolved.cmd, [broizerBin], 'macOS uses stable absolute broizer path so GUI apps find it without shell PATH');
+  const bare = defaultBroizerCmd({ bare: true, env: { PATH: fakeBin }, home: '/Users/ada', platform: 'darwin' });
+  assert.deepEqual(bare.cmd, ['broizer'], '--bare still forces bare broizer');
 });
 
 test('setup --dry-run prints the service definition and detected MCP configs without writing them', async () => {

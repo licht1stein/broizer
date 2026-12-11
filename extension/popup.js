@@ -76,7 +76,7 @@ function render() {
   const out = [];
   if (!st.daemon.up) {
     out.push(`<section><h2>Daemon not running</h2><p>Nothing answers on <code>${esc(st.base)}</code>${st.daemon.error && !/nothing answers/.test(st.daemon.error) ? ` (${esc(st.daemon.error)})` : ''}. Install the daemon and wire MCP for your agents in one command:</p>
-      ${copyable('npm i -g github:licht1stein/broizer && broizer setup')}<p class="muted">Already installed? Run <code>broizer setup</code> (or <code>broizer daemon</code> for this session only).</p>
+      ${copyable('brew install licht1stein/tap/broizer && broizer setup')}<p class="muted">Already installed? Run <code>broizer setup</code> (or <code>broizer daemon</code> for this session only).</p>
       <p class="muted">Another port? Set it in <a href="#" class="opt">Options</a>.</p><p><button id="retry">Try again</button></p></section>`);
   }
   if (!st.canRun) {
@@ -85,7 +85,9 @@ function render() {
     out.push(`<section><h2>This page</h2><p class="muted">This is the broizer daemon's own page.</p></section>`);
   } else {
     const where = st.project ? `<span class="proj">${esc(st.project)}</span>` : st.daemon.up ? '<span class="muted">the inbox (no project claims this site)</span>' : '<span class="muted">unknown until the daemon runs</span>';
-    const agents = (st.agents || []).length ? `<div class="agents">${st.agents.map((a) => `<span class="agent">${esc(a)}</span>`).join('')}</div>` : `<div class="muted">${st.daemon.up ? 'No agent listening' : ''}</div>`;
+    const agents = (st.agents || []).length
+      ? `<div class="agents">${st.agents.map((a) => `<span class="agent">${esc(a)}</span>`).join('')}</div>`
+      : `<div class="muted">${st.daemon.up ? 'No agent listening yet — start an agent in this project (or restart it after <code>broizer setup</code>)' : ''}</div>`;
     const state = st.state === 'foreign' ? '<p class="warn">This page loads broizer itself (script tag, bookmarklet or an agent\'s browser), so the extension stays out of the way.</p>'
       : st.state === 'running' ? `<p class="muted">On this page${st.open ? ` · ${st.open} open comment${st.open === 1 ? '' : 's'} on the site` : ''}. Press <b>C</b> to comment.</p>`
       : st.daemon.up ? `<p><button id="start-page" class="ghost">${st.project ? 'Start on this page' : 'Start on this page (inbox)'}</button></p>` : '';

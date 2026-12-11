@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as P from './paths.js';
 import { planInit, planGlobalAgentConfigs, planRemoveGlobalAgentConfigs, planRemoveProjectInit, initCommand } from './core/init.js';
 import { wakeMode, stableNode } from './core/agents.js';
-import { installedAgents, setupGlobalMcp } from './sys/launch.js';
+import { installedAgents, setupGlobalMcp, defaultSearchPath, defaultBroizerCmd } from './sys/launch.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, 'cli.js');
@@ -176,8 +176,9 @@ export function initProject(root, { hooks = true, origins = [], bare = false, gl
     else fs.writeFileSync(file, w.text);
   }
   const readAbs = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  const globalCmd = process.platform === 'darwin' && !bare ? defaultBroizerCmd({ bare, cli, env, home }).cmd : cmd;
   const globalPlan = global
-    ? planGlobalAgentConfigs({ installed: installed ?? installedAgents({ env }), home, env, cmd, readFile: readAbs })
+    ? planGlobalAgentConfigs({ installed: installed ?? installedAgents({ env, home }), home, env, cmd: globalCmd, readFile: readAbs })
     : [];
   for (const g of globalPlan) {
     if (g.skipped || !g.changed) continue;
@@ -223,18 +224,32 @@ function cmdInit(args) {
 const UNIT = path.join(os.homedir(), '.config', 'systemd', 'user', 'broizer.service');
 const PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', 'dev.broizer.daemon.plist');
 
+const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
 function unitText() {
-  const env = ['BROIZER_PORT', 'BROIZER_HOME'].filter((k) => process.env[k]).map((k) => `Environment=${k}=${process.env[k]}`).join('\n');
+  const pathVal = defaultSearchPath({ env: process.env, home: os.homedir(), platform: 'linux' });
+  const env = [
+    `Environment="PATH=${pathVal.replace(/"/g, '\\"')}"`,
+    ...['BROIZER_PORT', 'BROIZER_HOME'].filter((k) => process.env[k]).map((k) => `Environment=${k}=${process.env[k]}`),
+  ].join('\n');
   return `[Unit]\nDescription=broizer daemon (browser comments for coding agents)\n\n[Service]\nExecStart=${NODE.node} ${CLI} daemon\nRestart=always\nRestartSec=2\n${env}\n\n[Install]\nWantedBy=default.target\n`;
 }
 function plistText() {
+  const envPairs = [
+    ['PATH', defaultSearchPath({ env: process.env, home: os.homedir(), platform: 'darwin' })],
+    ...['BROIZER_PORT', 'BROIZER_HOME'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]),
+  ];
+  const envXml = envPairs.map(([k, v]) => `    <key>${xmlEsc(k)}</key><string>${xmlEsc(v)}</string>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.broizer.daemon</string>
-  <key>ProgramArguments</key><array><string>${NODE.node}</string><string>${CLI}</string><string>daemon</string></array>
+  <key>ProgramArguments</key><array><string>${xmlEsc(NODE.node)}</string><string>${xmlEsc(CLI)}</string><string>daemon</string></array>
+  <key>EnvironmentVariables</key><dict>
+${envXml}
+  </dict>
   <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>${path.join(P.stateDir(), 'daemon.log')}</string>
+  <key>StandardErrorPath</key><string>${xmlEsc(path.join(P.stateDir(), 'daemon.log'))}</string>
 </dict></plist>
 `;
 }
