@@ -454,6 +454,139 @@ const TITLE_CARD_HTML = (fontsCss) => `<!doctype html>
   </div>
 </body></html>`;
 
+const BENCH_CARD_HTML = (fontsCss) => `<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  ${fontsCss}
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1280px; height: 720px; overflow: hidden;
+    position: relative;
+    background: #faf9f6;
+    color: #151515;
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .rail { position: absolute; left: 0; top: 0; bottom: 0; width: 16px; background: #0000ff; }
+  .inner {
+    position: absolute; inset: 0;
+    padding: 58px 92px 54px 98px;
+    display: flex; flex-direction: column;
+  }
+  .cat {
+    font-family: 'PPSupply', sans-serif;
+    font-size: 20px; letter-spacing: .08em; text-transform: uppercase;
+    color: #0000ff;
+  }
+  h1 {
+    margin: 14px 0 6px;
+    font-family: 'PPSupply', sans-serif;
+    font-weight: 400; font-size: 54px; line-height: 1.08; letter-spacing: -0.02em;
+    color: #151515;
+  }
+  .sub {
+    margin: 0 0 30px; font-size: 19px; line-height: 1.4; color: #4a4a4a; max-width: 920px;
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px;
+    margin: auto 0;
+    padding: 26px 0;
+    border-top: 1px solid #d8d6d0;
+    border-bottom: 1px solid #d8d6d0;
+  }
+  .metric-k {
+    font-family: 'PPSupply', sans-serif;
+    font-size: 15px; letter-spacing: .06em; text-transform: uppercase;
+    color: #0000ff; margin-bottom: 4px;
+  }
+  .metric-big {
+    font-family: 'PPSupply', sans-serif;
+    font-size: 36px; line-height: 1.1; color: #151515; margin-bottom: 18px;
+  }
+  .metric-big span { font-family: 'Inter', sans-serif; font-size: 16px; color: #666666; font-weight: 400; }
+  .row { margin-bottom: 12px; }
+  .row:last-child { margin-bottom: 0; }
+  .row-h {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 14px; margin-bottom: 5px;
+  }
+  .row.ours .name { font-family: 'PPSupply', sans-serif; color: #151515; font-size: 15px; }
+  .row.ours .val { font-family: 'FiraCode', monospace; color: #0000ff; font-weight: 600; font-size: 15px; }
+  .row.other .name { color: #666666; }
+  .row.other .val { font-family: 'FiraCode', monospace; color: #666666; font-size: 13.5px; }
+  .track { height: 10px; background: #eae8e1; border-radius: 2px; overflow: hidden; }
+  .bar { height: 100%; border-radius: 2px; }
+  .row.ours .bar { background: #0000ff; }
+  .row.other .bar { background: #bdbab0; }
+  .foot {
+    margin-top: 24px;
+    display: flex; align-items: baseline; justify-content: space-between;
+    font-family: 'PPSupply', sans-serif; font-size: 19px;
+  }
+  .foot .meta { color: #555555; }
+  .foot .url { color: #0000ff; }
+</style></head><body>
+  <div class="rail"></div>
+  <div class="inner">
+    <div class="cat">EFFICIENCY · 8 REAL BROWSER TASKS</div>
+    <h1>Half the calls. A third of the tokens.</h1>
+    <p class="sub">One unified browser tool returns the settled diff after every action, targets elements by text or label, and budgets huge pages — skipping extra snapshot round trips.</p>
+    <div class="grid">
+      <div class="col">
+        <div class="metric-k">Tool calls</div>
+        <div class="metric-big">24 <span>vs 47</span></div>
+        <div class="row ours">
+          <div class="row-h"><span class="name">broizer</span><span class="val">24</span></div>
+          <div class="track"><div class="bar" style="width: 51%"></div></div>
+        </div>
+        <div class="row other">
+          <div class="row-h"><span class="name">Chrome DevTools MCP</span><span class="val">44</span></div>
+          <div class="track"><div class="bar" style="width: 94%"></div></div>
+        </div>
+        <div class="row other">
+          <div class="row-h"><span class="name">Playwright MCP</span><span class="val">47</span></div>
+          <div class="track"><div class="bar" style="width: 100%"></div></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="metric-k">Response tokens</div>
+        <div class="metric-big">7.6k <span>vs 26.7k</span></div>
+        <div class="row ours">
+          <div class="row-h"><span class="name">broizer</span><span class="val">~7.6k</span></div>
+          <div class="track"><div class="bar" style="width: 28%"></div></div>
+        </div>
+        <div class="row other">
+          <div class="row-h"><span class="name">Chrome DevTools MCP</span><span class="val">~17.8k</span></div>
+          <div class="track"><div class="bar" style="width: 67%"></div></div>
+        </div>
+        <div class="row other">
+          <div class="row-h"><span class="name">Playwright MCP</span><span class="val">~26.7k</span></div>
+          <div class="track"><div class="bar" style="width: 100%"></div></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="metric-k">Tool schema</div>
+        <div class="metric-big">10k <span>vs 30k chars</span></div>
+        <div class="row ours">
+          <div class="row-h"><span class="name">broizer</span><span class="val">10k</span></div>
+          <div class="track"><div class="bar" style="width: 34%"></div></div>
+        </div>
+        <div class="row other">
+          <div class="row-h"><span class="name">Playwright MCP</span><span class="val">21k</span></div>
+          <div class="track"><div class="bar" style="width: 71%"></div></div>
+        </div>
+        <div class="row other">
+          <div class="row-h"><span class="name">Chrome DevTools MCP</span><span class="val">30k</span></div>
+          <div class="track"><div class="bar" style="width: 100%"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="meta">24/24 tasks passed · medians of 3 runs · bench/run.mjs</span>
+      <span class="url">docs/benchmarks.md</span>
+    </div>
+  </div>
+</body></html>`;
+
 const OUTRO_CARD_HTML = (fontsCss) => `<!doctype html>
 <html><head><meta charset="utf-8"><style>
   ${fontsCss}
@@ -536,19 +669,21 @@ async function main() {
       coworker: "Your agent wakes up immediately — spotlighting the exact element it's working on, typing back live like a real co-worker, and fixing the clipped Save button right before your eyes.",
       thread: "Need to clarify something? Just reply right inside the thread. Your answer wakes the agent instantly — and the new Pro card highlight drops straight in.",
       drive: "Ready to hand over the wheel? Flip on Let agents drive, and watch it type and click your live tab at a smooth, natural rhythm.",
-      clean: "When you're done, clear completed comments in one click — or let Broizer tidy them up automatically. Claude Code, OpenCode, Codex, Pi, and Antigravity... all working right beside you.",
+      clean_short: "When you're done, clear completed comments in one click — or let Broizer tidy them up automatically.",
+      bench: "And driving the browser through Broizer is way more efficient — half the tool calls, a third of the tokens, and a third of the schema overhead compared to Playwright or Chrome DevTools MCP.",
+      outro: "Claude Code, OpenCode, Codex, Pi, and Antigravity — all working right beside you. Install it in seconds with Homebrew.",
     };
     const vo = {};
     let musicFile = null;
     if (apiKey) {
       console.error('Generating ElevenLabs voiceover (Charlotte) + studio background music...');
-      musicFile = path.join(audioDir, 'music.mp3');
+      musicFile = path.join(audioDir, 'music_85s.mp3');
       const musicPromise = fs.existsSync(musicFile)
         ? Promise.resolve()
         : elevenMusic(
             apiKey,
             'Sleek late-night chill electronic lounge instrumental, warm deep synth bass, soft Rhodes chords, subtle crisp groove, minimal atmospheric modern tech product showcase, no vocals',
-            72000,
+            85000,
             musicFile
           );
       for (const [k, txt] of Object.entries(VO_SCRIPT)) {
@@ -609,12 +744,16 @@ async function main() {
     });
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 });
 
-    // Render crisp myke.blog-styled title & outro cards first.
+    // Render crisp myke.blog-styled title, benchmark, & outro cards first.
     const cardPage = await context.newPage();
     await cardPage.setContent(TITLE_CARD_HTML(fontsCss), { waitUntil: 'networkidle' });
     await cardPage.evaluate(() => document.fonts.ready);
     const titlePng = path.join(work, 'title.png');
     await cardPage.screenshot({ path: titlePng });
+    await cardPage.setContent(BENCH_CARD_HTML(fontsCss), { waitUntil: 'networkidle' });
+    await cardPage.evaluate(() => document.fonts.ready);
+    const benchPng = path.join(work, 'bench.png');
+    await cardPage.screenshot({ path: benchPng });
     await cardPage.setContent(OUTRO_CARD_HTML(fontsCss), { waitUntil: 'networkidle' });
     await cardPage.evaluate(() => document.fonts.ready);
     const outroPng = path.join(work, 'outro.png');
@@ -830,7 +969,7 @@ async function main() {
     // =========================================================================
     // SCENE 5: Clean up completed comments from the panel
     // =========================================================================
-    markScene('clean');
+    markScene('clean_short');
     await setCap('05 · CLEAN UP', 'Clear completed comments in one click (or auto-clean after 14d)');
     await page.evaluate(() => { if (window.__broizer.ui.isCollapsed()) window.__broizer.ui.collapse(false); });
     await sleep(150);
@@ -844,7 +983,8 @@ async function main() {
 
     const clearBtn = await uiCenter('clear');
     await clickAt(clearBtn.x, clearBtn.y, 440);
-    await sleep(1800);
+    await sleep(1600);
+    await padScene('clean_short', 0.45);
 
     const endTs = Date.now() / 1000;
     recording = false;
@@ -877,29 +1017,32 @@ async function main() {
     fs.mkdirSync(path.dirname(OUT), { recursive: true });
     const fade = 0.45;
     const introDur = vo.intro ? Math.max(3.0, Number((vo.intro.dur + 0.7).toFixed(2))) : 2.4;
+    const benchDur = vo.bench ? Math.max(5.5, Number((vo.bench.dur + 1.0).toFixed(2))) : 5.0;
+    const outroDur = vo.outro ? Math.max(3.8, Number((vo.outro.dur + 1.1).toFixed(2))) : 3.2;
     const mainStartInFinal = introDur - fade;
-    const cleanEndNeeded = vo.clean ? (mainStartInFinal + (cues.clean || 0) + vo.clean.dur + 1.4) : 0;
-    const baseEnd = introDur + mainDur - 2 * fade;
-    const outroDur = Math.max(3.2, Number(Math.max(3.2, cleanEndNeeded - baseEnd).toFixed(2)));
-    const off1 = mainStartInFinal.toFixed(3);
-    const off2 = baseEnd.toFixed(3);
-    const totalDur = introDur + mainDur + outroDur - 2 * fade;
+    const benchStartInFinal = introDur + mainDur - 2 * fade;
+    const outroStartInFinal = benchStartInFinal + benchDur - fade;
+    const totalDur = outroStartInFinal + outroDur;
 
     const ffArgs = [
       '-y',
       '-loop', '1', '-t', String(introDur), '-framerate', '30', '-i', titlePng,
       '-i', mainMp4,
+      '-loop', '1', '-t', String(benchDur), '-framerate', '30', '-i', benchPng,
       '-loop', '1', '-t', String(outroDur), '-framerate', '30', '-i', outroPng,
     ];
     const filters = [
       `[0:v]format=yuv420p,setsar=1,fps=30,settb=1/30[v0]`,
       `[1:v]format=yuv420p,setsar=1,fps=30,settb=1/30[v1]`,
       `[2:v]format=yuv420p,setsar=1,fps=30,settb=1/30[v2]`,
-      `[v0][v1]xfade=transition=fade:duration=${fade}:offset=${off1}[v01]`,
-      `[v01][v2]xfade=transition=fade:duration=${fade}:offset=${off2}[v]`,
+      `[3:v]format=yuv420p,setsar=1,fps=30,settb=1/30[v3]`,
+      `[v0][v1]xfade=transition=fade:duration=${fade}:offset=${mainStartInFinal.toFixed(3)}[v01]`,
+      `[v01][v2]xfade=transition=fade:duration=${fade}:offset=${benchStartInFinal.toFixed(3)}[v012]`,
+      `[v012][v3]xfade=transition=fade:duration=${fade}:offset=${outroStartInFinal.toFixed(3)}[v]`,
     ];
 
     if (apiKey && musicFile) {
+      // Input 4: background music; Inputs 5..12: timed voiceover clips.
       ffArgs.push('-stream_loop', '-1', '-i', musicFile);
       const voOrder = [
         ['intro', 0.35],
@@ -907,13 +1050,15 @@ async function main() {
         ['coworker', mainStartInFinal + (cues.coworker || 0) + 0.1],
         ['thread', mainStartInFinal + (cues.thread || 0) + 0.1],
         ['drive', mainStartInFinal + (cues.drive || 0) + 0.1],
-        ['clean', mainStartInFinal + (cues.clean || 0) + 0.1],
+        ['clean_short', mainStartInFinal + (cues.clean_short || 0) + 0.1],
+        ['bench', benchStartInFinal + 0.4],
+        ['outro', outroStartInFinal + 0.35],
       ].filter(([k]) => vo[k]);
 
       const voiceLabels = [];
       let prevEnd = 0;
       voOrder.forEach(([k, wantSec], i) => {
-        const inputIdx = 4 + i;
+        const inputIdx = 5 + i;
         ffArgs.push('-i', vo[k].file);
         const startSec = Math.max(wantSec, prevEnd + 0.25);
         prevEnd = startSec + vo[k].dur;
@@ -923,9 +1068,9 @@ async function main() {
         voiceLabels.push(`[${lbl}]`);
       });
 
-      const fadeOutAt = Math.max(0, totalDur - 2.4).toFixed(2);
+      const fadeOutAt = Math.max(0, totalDur - 2.6).toFixed(2);
       filters.push(`${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:duration=longest:normalize=0,asplit=2[vmain][vsc]`);
-      filters.push(`[3:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:${totalDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.26,afade=t=in:st=0:d=1.0,afade=t=out:st=${fadeOutAt}:d=2.4[mus]`);
+      filters.push(`[4:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:${totalDur.toFixed(2)},asetpts=PTS-STARTPTS,volume=0.26,afade=t=in:st=0:d=1.0,afade=t=out:st=${fadeOutAt}:d=2.6[mus]`);
       filters.push(`[mus][vsc]sidechaincompress=threshold=0.025:ratio=4.5:attack=40:release=450[musduck]`);
       filters.push(`[musduck][vmain]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]`);
 
