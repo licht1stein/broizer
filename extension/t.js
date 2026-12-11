@@ -1580,6 +1580,7 @@
   }
   function nameOf(n) {
     var l = n.getAttribute('aria-label') || n.getAttribute('alt') || n.getAttribute('title') || n.getAttribute('placeholder');
+    if (!l && n.labels && n.labels.length) l = n.labels[0].textContent;
     if (!l && n.id) { var lab = document.querySelector('label[for="' + cssEsc(n.id) + '"]'); if (lab) l = lab.textContent; }
     if (!l && n.tagName !== 'INPUT' && n.tagName !== 'SELECT') l = n.innerText || n.textContent;
     return cap(String(l || '').replace(/\s+/g, ' ').trim(), 80);
@@ -1795,7 +1796,7 @@
     isCollapsed: function () { return collapsed; },
     selector: function (n) { var e = typeof n === 'string' ? document.querySelector(n) : n; return e ? selectorFor(e) : null; },
     rect: function (name) {
-      var n = { send: E.send, eye: E.bh, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib') }[name];
+      var n = { send: E.send, eye: E.bh, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib'), comment: E.bc, list: E.bl, drive: E.bd, clear: E.pclear, resolved: shadow.querySelector('.seg button[data-f="resolved"]'), reply: ui.bubble && ui.bubble.querySelector('textarea') }[name];
       var pm = /^pin:(.+)$/.exec(name);
       if (pm) n = ui.markers[pm[1]] && ui.markers[pm[1]].pin;
       var m = /^draft(\d+)$/.exec(name);

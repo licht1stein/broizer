@@ -121,7 +121,8 @@ are tables; the core is tested without sockets, files or a clock
 Requires Node 20+ on macOS or Linux. Install from GitHub or from a clone:
 
 ```bash
-npm i -g github:licht1stein/broizer        # or: git clone … && cd broizer && npm i && npm link
+brew install licht1stein/tap/broizer       # macOS / Linux (Homebrew)
+# or: npm i -g github:licht1stein/broizer  # or: git clone … && cd broizer && npm i && npm link
 broizer setup                              # installs/starts the daemon AND registers MCP globally for all detected agents
 broizer setup --browser                    # optional: also sets up Playwright for browser control
 ```
