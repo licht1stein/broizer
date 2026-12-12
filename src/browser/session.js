@@ -75,7 +75,7 @@ export class Browsers {
 
   // provider: the `provider` argument of the opening call; config: the
   // project's "browser" block (.broizer.json). See src/browser/providers.js.
-  async open(name, { project, headless, agent, token, provider, config } = {}) {
+  async open(name, { project, headless, agent, ownerId = null, token, provider, config } = {}) {
     const sel = selectProvider(config, provider);
     if (sel.error) throw new Error(sel.error);
     const local = sel.name === 'local';
@@ -111,7 +111,7 @@ export class Browsers {
     if (!local) await context.grantPermissions(['local-network-access']).catch(() => {});
     const prev = this.sessions.get(name);
     const s = prev || { name, logs: [], logCursor: 0, viewCursor: 0, requests: [], reqCursor: 0, dialog: { accept: true }, dialogs: [], shown: new WeakMap() };
-    Object.assign(s, { project, agent, headless: hl, browser, context, page: null, paused: false, crashed: null, closing: false, token: token || s.token || crypto.randomBytes(18).toString('base64url') });
+    Object.assign(s, { project, agent, ownerId: ownerId || s.ownerId || null, headless: hl, browser, context, page: null, paused: false, crashed: null, closing: false, token: token || s.token || crypto.randomBytes(18).toString('base64url') });
     Object.assign(s, { provider: sel.name, providerOptions: sel.options, owned, liveView: lease.liveView || null, remoteId: lease.id || null, release: lease.release || null, openNotes: notes });
     await context.addInitScript({ content: this.initScript(name, s.token) });
     context.on('page', (p) => this.attach(s, p));
@@ -314,18 +314,19 @@ export class Browsers {
     if (s?.crashed) {
       const url = s.crashed.url;
       await s.release?.().catch(() => {});
-      await this.open(name, { project: s.project, headless: s.headless, agent: ctx.agent || s.agent, token: s.token, provider: s.provider, config: s.providerOptions });
+      await this.open(name, { project: s.project, headless: s.headless, agent: ctx.agent || s.agent, ownerId: ctx.ownerId || s.ownerId || null, token: s.token, provider: s.provider, config: s.providerOptions });
       if (url && action !== 'goto') await s.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
       notes.push(`the browser had closed or crashed; reopened${url && action !== 'goto' ? ' at ' + url : ''}`);
     }
     if (!s) {
       if (action !== 'goto' && action !== 'tab_new') throw new Error(`browser session "${name}" is not open; start with action "goto" and a url`);
-      s = await this.open(name, { project: ctx.project, headless: a.headless, agent: ctx.agent, provider: a.provider, config: ctx.browser });
+      s = await this.open(name, { project: ctx.project, headless: a.headless, agent: ctx.agent, ownerId: ctx.ownerId || null, provider: a.provider, config: ctx.browser });
     } else if (a.provider && a.provider !== s.provider) {
       notes.push(`provider=${a.provider} ignored: session "${name}" already runs on ${s.provider} (close it first to switch)`);
     }
     if (s.openNotes?.length) { notes.push(...s.openNotes); s.openNotes = []; }
     if (ctx.agent) s.agent = ctx.agent;
+    if (ctx.ownerId) s.ownerId = ctx.ownerId;
     if (s.paused) throw new Error('The human pressed Stop on the "agent is driving" strip. Ask them before continuing; they can press Resume in the page.');
     if (!s.page || s.page.isClosed()) s.page = s.context.pages().slice(-1)[0] || (await s.context.newPage());
 

@@ -62,10 +62,40 @@ export const LIVE_TAB_ACTIONS = new Set([
   'snapshot', 'text', 'click', 'hover', 'fill', 'type', 'press', 'select', 'eval', 'screenshot', 'goto', 'back', 'reload',
 ]);
 
+// Resolve which Playwright session name belongs to an agent connection so two
+// agents in the same project never collide on one browser or hijack each
+// other's extension-vs-Playwright routing. Pure:
+//   sessions: [{ name, ownerId }]
+//   liveAgentIds: Set<string>
+export function resolvePlaywrightSession({ explicit, defaultName = 'default', ownerId = null, sessions = [], liveAgentIds = new Set() } = {}) {
+  const clean = (s) => String(s || 'default').replace(/[^A-Za-z0-9_.-]/g, '-') || 'default';
+  const byName = new Map(sessions.map((s) => [s.name, s]));
+  if (explicit) {
+    const name = clean(explicit);
+    return { name, hasOwnSession: byName.has(name) };
+  }
+  if (ownerId) {
+    const mine = sessions.find((s) => s.ownerId === ownerId);
+    if (mine) return { name: mine.name, hasOwnSession: true };
+  }
+  const base = clean(defaultName);
+  const existing = byName.get(base);
+  const ownedByOtherLive = !!(existing && existing.ownerId && existing.ownerId !== ownerId && liveAgentIds.has(existing.ownerId));
+  if (!ownedByOtherLive) {
+    // Without an ownerId (legacy direct calls), treat an existing default
+    // session as ours; with an ownerId, an orphaned session from a gone agent
+    // must NOT hijack a new agent away from the human's extension tab.
+    return { name: base, hasOwnSession: !ownerId && !!existing };
+  }
+  let i = 2;
+  while (byName.has(`${base}-${i}`)) i++;
+  return { name: `${base}-${i}`, hasOwnSession: false };
+}
+
 // Decide whether a `browser` tool call should drive a human's connected tab or
 // a Playwright session. Pure:
 //   - explicit `tab` -> always that tab
-//   - explicit `session` / `provider` / `headless`, or an already-open Playwright session -> Playwright
+//   - explicit `session` / `provider` / `headless`, or an already-open Playwright session owned by this agent -> Playwright
 //   - otherwise, if this project has a connected human tab (matching url origin on `goto`):
 //       - `control: true` and a live-tab action -> drive that tab automatically (extension tabs first)
 //       - `extension: true` and `control: false` -> ask the human to enable "Let agents drive"

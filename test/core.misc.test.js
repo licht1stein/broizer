@@ -1,7 +1,7 @@
 // Pure core: routing, policy, config, init plan, action args, tools, telemetry.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey, pickBrowserTarget } from '../src/core/routing.js';
+import { normalizeOrigin, isLoopbackOrigin, routeOrigin, registerProject, pageKey, pickBrowserTarget, resolvePlaywrightSession } from '../src/core/routing.js';
 import { authorize, uniqueName, tabClaimAllowed, hostAllowed, corsHeaders } from '../src/core/policy.js';
 import { resolvePaths, findProjectRoot, projectConfig, chromeArgs, purgePlan } from '../src/core/config.js';
 import { planInit, planGlobalAgentConfigs, planRemoveGlobalAgentConfigs, planRemoveProjectInit, upsertCodexToml, removeCodexToml, initCommand } from '../src/core/init.js';
@@ -81,6 +81,25 @@ test('pickBrowserTarget: prefers drivable extension tab, refuses Playwright when
   assert.deepEqual(pickBrowserTarget({ action: 'snapshot', headless: true, project: proj, openTabs: [extOff] }), { kind: 'playwright' });
   assert.deepEqual(pickBrowserTarget({ action: 'snapshot', project: proj, openTabs: [extOff], hasSession: true }), { kind: 'playwright' });
   assert.deepEqual(pickBrowserTarget({ action: 'snapshot', tab: 't_ext1', project: proj, openTabs: [extOff] }), { kind: 'tab', tab: 't_ext1' });
+});
+
+test('resolvePlaywrightSession: isolates Playwright sessions per agent connection so extension and Playwright never confuse each other', () => {
+  const live = new Set(['a_1', 'a_2']);
+  const sessions = [{ name: 'shop', ownerId: 'a_1' }];
+
+  // Agent 1 (owner of Playwright "shop") stays bound to "shop".
+  assert.deepEqual(resolvePlaywrightSession({ defaultName: 'shop', ownerId: 'a_1', sessions, liveAgentIds: live }), { name: 'shop', hasOwnSession: true });
+
+  // Agent 2 in the same project does NOT get hijacked into Agent 1's Playwright session:
+  // hasOwnSession is false (so pickBrowserTarget prefers the extension tab) and its fallback name is isolated ("shop-2").
+  assert.deepEqual(resolvePlaywrightSession({ defaultName: 'shop', ownerId: 'a_2', sessions, liveAgentIds: live }), { name: 'shop-2', hasOwnSession: false });
+
+  // If Agent 1 disconnected (orphaned session), Agent 2 still sees hasOwnSession: false
+  // so it prefers the human's extension tab rather than silently jumping into an old Playwright window.
+  assert.deepEqual(resolvePlaywrightSession({ defaultName: 'shop', ownerId: 'a_2', sessions, liveAgentIds: new Set(['a_2']) }), { name: 'shop', hasOwnSession: false });
+
+  // Explicit session always targets that exact session.
+  assert.deepEqual(resolvePlaywrightSession({ explicit: 'shop', defaultName: 'shop', ownerId: 'a_2', sessions, liveAgentIds: live }), { name: 'shop', hasOwnSession: true });
 });
 
 test('authorize (table)', () => {

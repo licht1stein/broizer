@@ -283,6 +283,74 @@ test('HTTP /ext/live + /ext/watch: tabs share one stream; pins, agents and drive
   await assert.rejects(a.call('browser', { tab: 't_shop1', action: 'snapshot' }), /not connected/);
 });
 
+test('mixed extension tab + Playwright session: two agents in the same project stay cleanly separated', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const root = tmpDir('tt-mixed');
+  const agentPw = await connectUnix(d.socket);
+  const agentExt = await connectUnix(d.socket);
+  t.after(() => { agentPw.close(); agentExt.close(); });
+  const hPw = await agentPw.call('hello', { root, name: 'shop', agent: 'claude@shop', origins: ['http://localhost:3000'] });
+  await agentExt.call('hello', { root, name: 'shop', agent: 'opencode@shop', origins: ['http://localhost:3000'] });
+  const pwOwnerId = [...d.browsers.sessions.values()].length ? null : d.projects.length && null;
+  void pwOwnerId;
+
+  // Connect a real extension tab (drivable) on http://localhost:3000.
+  const h = hub(d);
+  t.after(() => h.req.destroy());
+  await until(() => h.id());
+  const shop = { [PAGE_HEADER]: 'http://localhost:3000' };
+  await post(d.base, '/ext/watch', { hub: h.id(), tab: 't_ext1' }, ext(shop));
+  await post(d.base, '/tabs/t_ext1', { url: 'http://localhost:3000/', control: true }, ext(shop));
+
+  // Simulate an open Playwright session ("shop") owned by agentPw (plus its internal overlay tab t_pw1).
+  const pwToken = 'pw-session-token-123';
+  const pwOwner = (await agentPw.call('info', {})).agents.find((x) => x.agent === 'claude@shop').id;
+  d.browsers.sessions.set('shop', {
+    name: 'shop', project: root, agent: 'claude@shop', ownerId: pwOwner,
+    headless: true, paused: false, crashed: null, provider: 'local', token: pwToken,
+    context: { pages: () => [{ url: () => 'http://localhost:3000/pw' }] },
+    page: null,
+  });
+  const pwLive = http.get({ host: '127.0.0.1', port: d.port, path: '/live?tab=t_pw1', headers: { origin: 'http://localhost:3000', 'x-broizer-key': pwToken } }, () => {});
+  t.after(() => pwLive.destroy());
+  await post(d.base, '/tabs/t_pw1', { url: 'http://localhost:3000/pw', control: true }, { origin: 'http://localhost:3000', 'x-broizer-key': pwToken });
+  await until(() => d.tabs.has('t_pw1'));
+  assert.equal(d.tabs.get('t_pw1').session, 'shop');
+  assert.equal(d.tabs.get('t_pw1').control, false, 'Playwright overlay tab never marks human control');
+
+  // 1. tabs.list separates human extension tabs from Playwright sessions and flags ownership (`yours`).
+  const listForExt = await agentExt.call('tabs.list', {});
+  const listForPw = await agentPw.call('tabs.list', {});
+  assert.deepEqual(listForExt.tabs.map((x) => x.id), ['t_ext1'], 'Playwright internal overlay tab is excluded from tabs[]');
+  assert.equal(listForExt.sessions[0].name, 'shop');
+  assert.equal(listForExt.sessions[0].yours, false);
+  assert.equal(listForPw.sessions[0].yours, true);
+
+  // 2. Passing the Playwright overlay tab id as `tab` gives a clear redirect error.
+  await assert.rejects(agentExt.call('browser', { tab: 't_pw1', action: 'snapshot' }), /belongs to Playwright session "shop"/);
+
+  // 3. agentExt (does NOT own Playwright "shop") auto-routes to the extension tab t_ext1 — NOT agentPw's Playwright session!
+  const extSnap = agentExt.call('browser', { action: 'snapshot' });
+  const extCmd = await until(() => h.got.find((m) => m.tab === 't_ext1' && m.msg.type === 'cmd' && m.msg.action === 'snapshot'));
+  await post(d.base, `/cmd/${extCmd.msg.id}`, { ok: true, result: '- document "Extension Tab"' }, ext(shop));
+  assert.equal((await extSnap).text, '- document "Extension Tab"');
+
+  // 4. agentExt calling `close` does NOT close agentPw's Playwright session "shop".
+  const closeRes = await agentExt.call('browser', { action: 'close' });
+  assert.match(closeRes.text, /session shop-2 is not open/);
+  assert.ok(d.browsers.sessions.has('shop'), 'agentPw Playwright session is still intact');
+
+  // 5. agentPw calling `snapshot` stays on its Playwright session (not diverted to the extension tab).
+  const pwCalls = [];
+  const origAct = d.browsers.act.bind(d.browsers);
+  d.browsers.act = async (name, action, args, ctx) => { pwCalls.push({ name, action, ownerId: ctx.ownerId }); return { text: `pw:${name}:${action}` }; };
+  t.after(() => { d.browsers.act = origAct; });
+  assert.equal((await agentPw.call('browser', { action: 'snapshot' })).text, 'pw:shop:snapshot');
+  assert.deepEqual(pwCalls, [{ name: 'shop', action: 'snapshot', ownerId: pwOwner }]);
+  void hPw;
+});
+
 test('HTTP: a /live stream that names another origin\'s tab gets none of its commands', async (t) => {
   const d = await daemon();
   t.after(() => d.close());

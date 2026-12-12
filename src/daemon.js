@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore, newId } from './store.js';
 import * as Pins from './core/pins.js';
-import { routeOrigin, registerProject, normalizeOrigin, isLoopbackOrigin, portOf, pageKey, pickBrowserTarget } from './core/routing.js';
+import { routeOrigin, registerProject, normalizeOrigin, isLoopbackOrigin, portOf, pageKey, pickBrowserTarget, resolvePlaywrightSession } from './core/routing.js';
 import { UNTRUSTED_NOTICE, KEY_HEADER, hostAllowed, authorize, authorizeView, viewerOrigin, corsHeaders, tabClaimAllowed, uniqueName, safeEqual } from './core/policy.js';
 import { PAGE_HEADER, extensionIds, extensionToken, pairExtension, actingOrigin } from './core/policy.js';
 import { inputBatch, toCdp } from './core/cast.js';
@@ -217,7 +217,8 @@ export async function startDaemon(opts = {}) {
         log(`tab ${t.id} (${t.url}) ${t.control ? 'lets agents drive' : 'stopped agent control'}`);
       }
       t.project = sessionProject(t.session) || route(origin);
-      t.extension = auth.via === 'extension'; // real input and screenshots when the human lets agents drive
+      if (t.session) { t.control = false; t.extension = false; }
+      else t.extension = auth.via === 'extension'; // real input and screenshots when the human lets agents drive
       t.seenAt = now();
       tabs.set(id, t);
       send(res, 200, { ok: true, control: !!t.control, agents: agentNames(t.project) }, cors);
@@ -418,6 +419,7 @@ export async function startDaemon(opts = {}) {
   function liveCmd(tabId, action, args, agent) {
     const t = tabs.get(tabId);
     if (!t || !hasSse(tabId)) return Promise.reject(new Error(`tab ${tabId} is not connected (is the page open with broizer loaded?)`));
+    if (t.session) return Promise.reject(new Error(`tab ${tabId} belongs to Playwright session "${t.session}" — pass session: "${t.session}" instead of tab`));
     if (!t.control) return Promise.reject(new Error(`the human has not allowed agent control on tab ${tabId}; ask them to switch on "Let agents drive" in the broizer toolbar or extension popup (do not open a separate Playwright browser unless they ask)`));
     const id = newId('c');
     return new Promise((resolve, reject) => {
@@ -462,7 +464,7 @@ export async function startDaemon(opts = {}) {
     info: () => ({
       version: VERSION, pid: process.pid, base: baseUrl, socket: sock, home,
       projects, agents: [...agents].map((c) => c.meta),
-      tabs: [...tabs.values()].filter((t) => hasSse(t.id)).map(({ id, url, title, project, control, session }) => ({ id, url, title, project, control: !!control, session })),
+      tabs: [...tabs.values()].filter((t) => hasSse(t.id) && !t.session).map(({ id, url, title, project, control, session }) => ({ id, url, title, project, control: !!control, session })),
       sessions: browsers.list(), open_pins: store.list({ status: 'open', limit: 1000 }).length, resolved_pins: store.list({ status: 'resolved', limit: 1000 }).length, inbox: store.list({ status: 'pending', scope: 'inbox', limit: 1000 }).length,
     }),
     'pins.list': (p, conn) => ({ notice: UNTRUSTED_NOTICE, pins: store.list({ status: p.status || 'pending', scope: p.scope || 'mine', project: conn.meta?.project || null, limit: p.limit }) }),
@@ -495,16 +497,29 @@ export async function startDaemon(opts = {}) {
     'logs.recent': (p, conn) => ({ notice: UNTRUSTED_NOTICE, events: store.recent({ kinds: p.kinds, level: p.level, since: p.since, tab: p.tab, project: p.all ? undefined : conn.meta?.project || null, limit: p.limit || 50 }) }),
     'tabs.list': (p, conn) => {
       const project = conn.meta?.project || null;
+      const myId = conn.meta?.id || null;
       return {
-        tabs: [...tabs.values()].filter((t) => hasSse(t.id) && (p.all || t.project === project || !t.project)).map(({ id, url, title, control, session, extension }) => ({ id, url, title, control: !!control, session, ...(extension ? { extension: true } : {}) })),
+        // Human / extension tabs only; Playwright sessions have their own list below.
+        tabs: [...tabs.values()].filter((t) => hasSse(t.id) && !t.session && (p.all || t.project === project || !t.project)).map(({ id, url, title, control, extension }) => ({ id, url, title, control: !!control, ...(extension ? { extension: true } : {}) })),
         // A provider's live view link carries its token: agents learn that one
         // exists, the human reads the link from `broizer status` (design 7.2).
-        sessions: browsers.list().filter((s) => p.all || s.project === project).map((s) => (s.live_view ? { ...s, live_view: 'shown to the human by `broizer status`' } : s)),
+        sessions: browsers.list().filter((s) => p.all || s.project === project).map((s) => ({
+          ...(s.live_view ? { ...s, live_view: 'shown to the human by `broizer status`' } : s),
+          ...(myId ? { yours: browsers.sessions.get(s.name)?.ownerId === myId } : {}),
+        })),
       };
     },
     async browser(p, conn) {
       const me = conn.meta || {};
-      const name = String(p.session || me.name || 'default').replace(/[^A-Za-z0-9_.-]/g, '-');
+      const liveAgentIds = new Set([...agents].map((c) => c.meta?.id).filter(Boolean));
+      const sessList = [...browsers.sessions.values()].map((s) => ({ name: s.name, ownerId: s.ownerId || null }));
+      const { name, hasOwnSession } = resolvePlaywrightSession({
+        explicit: p.session,
+        defaultName: me.name || 'default',
+        ownerId: me.id || null,
+        sessions: sessList,
+        liveAgentIds,
+      });
       const openTabs = [...tabs.values()].filter((t) => hasSse(t.id));
       const picked = pickBrowserTarget({
         tab: p.tab,
@@ -515,7 +530,7 @@ export async function startDaemon(opts = {}) {
         url: p.args?.url,
         project: me.project || null,
         openTabs,
-        hasSession: browsers.sessions.has(name),
+        hasSession: hasOwnSession,
       });
       if (picked.kind === 'need_control') {
         throw new Error(`the human already has this project open via the broizer extension (tab ${picked.tab.id}: ${picked.tab.url || picked.tab.origin}) with "Let agents drive" off; ask them to switch on "Let agents drive this tab" in the extension popup or toolbar instead of spawning Playwright (or pass session: "playwright" if a separate browser is explicitly wanted)`);
@@ -525,7 +540,7 @@ export async function startDaemon(opts = {}) {
         if (result?.image) return { text: String(result.text || ''), image: String(result.image) }; // a screenshot (extension)
         return { text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) };
       }
-      return browsers.act(name, p.action, p.args || {}, { project: me.project || null, agent: me.agent, browser: conn.browser });
+      return browsers.act(name, p.action, p.args || {}, { project: me.project || null, agent: me.agent, ownerId: me.id || null, browser: conn.browser });
     },
     // `broizer view`: the human's CLI asks for a session's viewer URL. Not a
     // tool, and refused on agent and hook connections: a view token lets its
