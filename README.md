@@ -6,21 +6,35 @@ also drive a browser, sees your comments on the page it drives, and you can
 watch it work and step in.
 
 - **Comment on any page.** A Chrome extension (or a bookmarklet, or one script
-  tag) puts a small comment UI on the page. Click an element, type, send.
+  tag) puts a draggable bottom-right pill on the page. Press **C**, click or drag
+  an element, type, and send comments together.
 - **Pushed, not polled.** Clicking **Send** immediately wakes idle agents across
   Claude Code (`asyncRewake` hooks + channels), `pi` (live wake extension),
   `opencode` (`session.prompt`), Codex (`codex queue --resume`), and
   Antigravity (`PreInvocation` hook + MCP notifications).
+- **Visible co-worker presence.** When an agent claims, replies to, or resolves a
+  comment, its cursor clicks the pin, a pulsing spotlight wraps the element it is
+  working on, and replies type live at human speed (~90+ WPM).
 - **Any project, any site.** The page's origin decides which project, and so
   which agent, gets a comment. Unknown sites land in a shared inbox.
-- **Browser control built in.** One `browser` tool that returns the settled
-  page after every action; about half the calls and a third of the tokens of
-  comparable MCP servers on the same tasks ([benchmarks](docs/benchmarks.md)).
+- **Browser control built in.** One `browser` tool that prefers your connected
+  extension tab (when "Let agents drive" is on), keeps Playwright sessions
+  isolated per agent when multiple agents work side-by-side, and returns the
+  settled diff after every action — about half the calls and a third of the
+  tokens of comparable MCP servers ([benchmarks](docs/benchmarks.md)).
 - **Local by default.** One small daemon on `127.0.0.1`, started on demand.
   Nothing leaves your machine.
 
 Status: early (0.3). It works and is tested end to end, but commands, tool
 schemas and file formats may still change between versions.
+
+## Demo
+
+[![Watch the broizer demo (1:23, 1080p with audio)](docs/img/demo-poster.png)](https://github.com/licht1stein/broizer/raw/main/docs/demo.mp4)
+
+*[Watch the full 1080p demo with audio (`docs/demo.mp4`, 1:23)](https://github.com/licht1stein/broizer/raw/main/docs/demo.mp4) — recorded live against a real broizer daemon, overlay, and MCP agent (`node examples/record-demo.mjs`).*
+
+### Screenshots
 
 | Comment mode | New comment | Thread with an agent reply | Comments panel |
 | --- | --- | --- | --- |
