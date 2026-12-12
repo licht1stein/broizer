@@ -133,10 +133,11 @@ export async function startDaemon(opts = {}) {
     }
   }
   const agentDetailsFor = (project, tabId = null) => {
-    refreshSummaries(project);
+    const pinnedAgent = (tabId && tabs.get(tabId)?.targetAgent) || null;
+    refreshSummaries(pinnedAgent ? null : project);
     return sortAgentDetails(
       [...agents]
-        .filter((c) => c.meta && (!project || c.meta.project === project))
+        .filter((c) => c.meta && (!project || c.meta.project === project || (pinnedAgent && c.meta.agent === pinnedAgent)))
         .map((c) => ({
           agent: c.meta.agent,
           label: c.meta.label || null,
@@ -152,7 +153,7 @@ export async function startDaemon(opts = {}) {
           lastAction: c.meta.lastAction || null,
           lastTab: c.meta.lastTab || null,
         })),
-      { tabId, targetAgent: (tabId && tabs.get(tabId)?.targetAgent) || null }
+      { tabId, targetAgent: pinnedAgent }
     );
   };
   const hookMatcher = (client) => {
@@ -163,8 +164,9 @@ export async function startDaemon(opts = {}) {
     const msg = pushWakeMessage(event, data);
     const woke = new Set();
     for (const c of agents) {
-      if (!c.meta || (project && c.meta.project !== project)) continue;
-      if (targetAgent && c.meta.agent !== targetAgent) continue;
+      if (!c.meta) continue;
+      if (targetAgent) { if (c.meta.agent !== targetAgent) continue; }
+      else if (project && c.meta.project !== project) continue;
       c.push(event, data);
       if (!msg) continue;
       const client = agentLabel(c.meta.client?.name || String(c.meta.agent || '').split('@')[0]);
@@ -637,13 +639,13 @@ export async function startDaemon(opts = {}) {
           target = tabs.get(want);
           if (!target || !hasSse(target.id)) throw new Error(`tab ${want} is not connected`);
           if (target.session) throw new Error(`tab ${want} belongs to Playwright session "${target.session}" and cannot be bound`);
-          if (project && target.project && target.project !== project) throw new Error(`tab ${want} belongs to another project`);
         }
         target.targetAgent = myAgent;
         claimedTab = target.id;
         changedMeta = true;
         log(`tab ${target.id} (${target.url}) paired with ${myAgent}${conn.meta.label ? ` (${conn.meta.label})` : ''}`);
         toTab(target.id, target.origin, { type: 'target', target_agent: myAgent, label: conn.meta.label || null });
+        if (target.project && target.project !== project) toTab(target.id, target.origin, agentsMsg(target.id, target.origin));
       }
       if (myAgent && p.release_tab) {
         const target = tabs.get(String(p.release_tab).trim());
@@ -661,7 +663,7 @@ export async function startDaemon(opts = {}) {
         ...(claimedTab ? { claimed_tab: claimedTab } : {}),
         // Human / extension tabs only; Playwright sessions have their own list below.
         tabs: [...tabs.values()]
-          .filter((t) => hasSse(t.id) && !t.session && (p.all || ((t.project === project || !t.project) && (!t.targetAgent || !myAgent || t.targetAgent === myAgent))))
+          .filter((t) => hasSse(t.id) && !t.session && (p.all || (myAgent && t.targetAgent === myAgent) || ((t.project === project || !t.project) && (!t.targetAgent || !myAgent))))
           .map(({ id, url, title, control, extension, targetAgent }) => ({ id, url, title, control: !!control, ...(extension ? { extension: true } : {}), ...(targetAgent ? { target_agent: targetAgent } : {}) })),
         // A provider's live view link carries its token: agents learn that one
         // exists, the human reads the link from `broizer status` (design 7.2).

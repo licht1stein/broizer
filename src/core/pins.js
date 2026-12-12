@@ -113,7 +113,7 @@ export function list(state, { status = 'pending', scope = 'all', project = null,
   const byScope = SCOPE[scope] || SCOPE.all;
   return state.order
     .map((id) => view(state.pins[id], now))
-    .filter((p) => byStatus(p) && byScope(p, project) && (!origin || p.origin === origin) && (!pageKey || p.page_key === pageKey) && matchesRecipient(p, agent, matchTarget))
+    .filter((p) => byStatus(p) && ((agent && p.target_agent === agent) || byScope(p, project)) && (!origin || p.origin === origin) && (!pageKey || p.page_key === pageKey) && matchesRecipient(p, agent, matchTarget))
     .slice(0, clampInt(limit, 1, 1000, 100));
 }
 

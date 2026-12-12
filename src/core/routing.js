@@ -106,7 +106,7 @@ export function pickBrowserTarget({ tab, session, provider, headless, action, ur
   if (session || provider || headless !== undefined || hasSession) return { kind: 'playwright' };
   if (!project) return { kind: 'playwright' };
   const targetOrigin = action === 'goto' && url ? normalizeOrigin(url) : null;
-  const projectTabs = openTabs.filter((t) => t && !t.session && t.project === project && (!targetOrigin || t.origin === targetOrigin) && (!t.targetAgent || !agent || t.targetAgent === agent));
+  const projectTabs = openTabs.filter((t) => t && !t.session && ((agent && t.targetAgent === agent) || (t.project === project && (!t.targetAgent || !agent))) && (!targetOrigin || t.origin === targetOrigin));
   if (!projectTabs.length) return { kind: 'playwright' };
   const rank = (list) => [...list].sort((a, b) => (Number(!!b.extension) - Number(!!a.extension)) || ((b.seenAt || 0) - (a.seenAt || 0)));
   const drivable = rank(projectTabs.filter((t) => t.control));
