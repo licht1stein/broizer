@@ -30,9 +30,9 @@ schemas and file formats may still change between versions.
 
 ## Demo
 
-[![Watch the broizer demo (1:23, 1080p with audio)](docs/img/demo-poster.png)](https://github.com/licht1stein/broizer/raw/main/docs/demo.mp4)
+https://github.com/user-attachments/assets/d66fd6d1-544d-454c-8fe7-2f070003bef4
 
-*[Watch the full 1080p demo with audio (`docs/demo.mp4`, 1:23)](https://github.com/licht1stein/broizer/raw/main/docs/demo.mp4) — recorded live against a real broizer daemon, overlay, and MCP agent (`node examples/record-demo.mjs`).*
+*1080p demo with audio (also in [`docs/demo.mp4`](docs/demo.mp4)) — recorded live against a real broizer daemon, overlay, and MCP agent (`node examples/record-demo.mjs`).*
 
 ### Screenshots
 
