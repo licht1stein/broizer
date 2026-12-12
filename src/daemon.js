@@ -112,11 +112,16 @@ export async function startDaemon(opts = {}) {
 
   // ------------------------------------------------- effects (pushes)
   const agentNames = (project) => [...agents].filter((c) => c.meta && (!project || c.meta.project === project)).map((c) => c.meta.agent);
-  const toAgents = (project, event, data) => {
+  const hookMatcher = (client) => {
+    const want = client ? agentLabel(typeof client === 'string' ? client : client.name) : null;
+    return want ? (target) => agentLabel(String(target || '').split('@')[0]) === want : () => false;
+  };
+  const toAgents = (project, event, data, targetAgent = null) => {
     const msg = pushWakeMessage(event, data);
     const woke = new Set();
     for (const c of agents) {
       if (!c.meta || (project && c.meta.project !== project)) continue;
+      if (targetAgent && c.meta.agent !== targetAgent) continue;
       c.push(event, data);
       if (!msg) continue;
       const client = agentLabel(c.meta.client?.name || String(c.meta.agent || '').split('@')[0]);
@@ -136,12 +141,14 @@ export async function startDaemon(opts = {}) {
   const sseClient = (res, origin, tab) => ({ origin, tab, send: (msg) => res.write(`data: ${JSON.stringify(msg)}\n\n`), end: () => res.end() });
   // What a waiting hook session has not heard yet: new comments and the human's
   // replies/reopens on threads it knows (the answer to the agent's question).
-  const unseen = (sid, project) => Pins.wakeItems(store.state, woken.get(sid), project, now());
+  const unseen = (sid, project, opts) => Pins.wakeItems(store.state, woken.get(sid), project, now(), opts);
   const deliver = (sid, items) => woken.set(sid, Pins.markDelivered(woken.get(sid), store.state, items));
-  function wake(project) {
+  function wake(project, targetAgent = null) {
     for (const [sid, w] of waiters) {
       if (project && w.project !== project) continue;
-      const items = unseen(sid, w.project);
+      if (targetAgent && w.agent && w.agent !== targetAgent) continue;
+      if (targetAgent && !w.agent && (!w.matchTarget || !w.matchTarget(targetAgent))) continue;
+      const items = unseen(sid, w.project, { agent: w.agent, matchTarget: w.matchTarget });
       if (!Pins.hasItems(items)) continue;
       waiters.delete(sid);
       deliver(sid, items);
@@ -150,8 +157,8 @@ export async function startDaemon(opts = {}) {
   }
   const EFFECTS = {
     pages: (e) => toPages(e.origin, e.msg),
-    agents: (e) => toAgents(e.project, e.event, e.data),
-    wake: (e) => wake(e.project),
+    agents: (e) => toAgents(e.project, e.event, e.data, e.targetAgent || null),
+    wake: (e) => wake(e.project, e.targetAgent || null),
   };
   const execute = (effects) => { for (const e of effects) EFFECTS[e.kind]?.(e); };
 
@@ -182,10 +189,11 @@ export async function startDaemon(opts = {}) {
       const events = (Array.isArray(body?.events) ? body.events : []).map((e) => (e && typeof e === 'object' ? { ...e, session: auth.session || null } : e));
       const o = origin || normalizeOrigin(events[0]?.page || '');
       const out = store.ingest(events, { origin: o, project: project ?? route(o), pageKey });
-      for (const pin of out.pins) log(`#${pin.number} new comment on ${pin.url} -> ${pin.project ? path.basename(pin.project) : 'inbox'}${pin.batch ? ` (${pin.batch.index} of ${pin.batch.size} sent together)` : ''}`);
+      for (const pin of out.pins) log(`#${pin.number} new comment on ${pin.url} -> ${pin.project ? path.basename(pin.project) : 'inbox'}${pin.target_agent ? ` (only ${pin.target_agent})` : ''}${pin.batch ? ` (${pin.batch.index} of ${pin.batch.size} sent together)` : ''}`);
       execute(out.effects);
       const errs = out.events.filter(isAlarming);
-      if (errs.length && out.events[0]?.project) toAgents(out.events[0].project, 'page.errors', { events: errs });
+      const errTab = errs[0]?.tab ? tabs.get(errs[0].tab) : null;
+      if (errs.length && out.events[0]?.project) toAgents(out.events[0].project, 'page.errors', { events: errs }, errTab?.targetAgent || null);
       send(res, 200, { accepted: out.accepted, rejected: out.rejected, pins: out.pins.map(Pins.publicPin) }, cors);
     }],
     ['GET', /^\/pins$/, ({ res, origin, cors }) => send(res, 200, { pins: origin ? store.list({ status: 'all', origin, limit: 1000 }).map(Pins.publicPin) : [] }, cors)],
@@ -216,12 +224,19 @@ export async function startDaemon(opts = {}) {
         t.control = body.control;
         log(`tab ${t.id} (${t.url}) ${t.control ? 'lets agents drive' : 'stopped agent control'}`);
       }
+      if (body && 'target_agent' in body) {
+        const nextTarget = !t.session && typeof body.target_agent === 'string' && body.target_agent.trim() ? body.target_agent.trim().slice(0, 120) : null;
+        if ((t.targetAgent || null) !== nextTarget) {
+          t.targetAgent = nextTarget;
+          log(`tab ${t.id} (${t.url}) ${t.targetAgent ? `pinned to ${t.targetAgent}` : 'open to all agents'}`);
+        }
+      }
       t.project = sessionProject(t.session) || route(origin);
-      if (t.session) { t.control = false; t.extension = false; }
+      if (t.session) { t.control = false; t.extension = false; t.targetAgent = null; }
       else t.extension = auth.via === 'extension'; // real input and screenshots when the human lets agents drive
       t.seenAt = now();
       tabs.set(id, t);
-      send(res, 200, { ok: true, control: !!t.control, agents: agentNames(t.project) }, cors);
+      send(res, 200, { ok: true, control: !!t.control, target_agent: t.targetAgent || null, agents: agentNames(t.project) }, cors);
     }],
     // (a screenshot from the extension comes back here: a bigger body than events, for the extension only)
     ['POST', /^\/cmd\/(c_[a-z0-9]+)$/, ({ res, body, origin, cors }, [, id]) => {
@@ -420,6 +435,7 @@ export async function startDaemon(opts = {}) {
     const t = tabs.get(tabId);
     if (!t || !hasSse(tabId)) return Promise.reject(new Error(`tab ${tabId} is not connected (is the page open with broizer loaded?)`));
     if (t.session) return Promise.reject(new Error(`tab ${tabId} belongs to Playwright session "${t.session}" — pass session: "${t.session}" instead of tab`));
+    if (t.targetAgent && agent && t.targetAgent !== agent) return Promise.reject(new Error(`tab ${tabId} is pinned to ${t.targetAgent} by the human (not ${agent})`));
     if (!t.control) return Promise.reject(new Error(`the human has not allowed agent control on tab ${tabId}; ask them to switch on "Let agents drive" in the broizer toolbar or extension popup (do not open a separate Playwright browser unless they ask)`));
     const id = newId('c');
     return new Promise((resolve, reject) => {
@@ -464,10 +480,15 @@ export async function startDaemon(opts = {}) {
     info: () => ({
       version: VERSION, pid: process.pid, base: baseUrl, socket: sock, home,
       projects, agents: [...agents].map((c) => c.meta),
-      tabs: [...tabs.values()].filter((t) => hasSse(t.id) && !t.session).map(({ id, url, title, project, control, session }) => ({ id, url, title, project, control: !!control, session })),
+      tabs: [...tabs.values()].filter((t) => hasSse(t.id) && !t.session).map(({ id, url, title, project, control, session, targetAgent }) => ({ id, url, title, project, control: !!control, session, ...(targetAgent ? { target_agent: targetAgent } : {}) })),
       sessions: browsers.list(), open_pins: store.list({ status: 'open', limit: 1000 }).length, resolved_pins: store.list({ status: 'resolved', limit: 1000 }).length, inbox: store.list({ status: 'pending', scope: 'inbox', limit: 1000 }).length,
     }),
-    'pins.list': (p, conn) => ({ notice: UNTRUSTED_NOTICE, pins: store.list({ status: p.status || 'pending', scope: p.scope || 'mine', project: conn.meta?.project || null, limit: p.limit }) }),
+    'pins.list': (p, conn) => {
+      const role = conn.meta?.role;
+      const agent = role === 'mcp' ? conn.meta.agent : null;
+      const matchTarget = role === 'hook' ? hookMatcher(conn.meta?.client) : null;
+      return { notice: UNTRUSTED_NOTICE, pins: store.list({ status: p.status || 'pending', scope: p.scope || 'mine', project: conn.meta?.project || null, agent, matchTarget, limit: p.limit }) };
+    },
     'pins.prune'(p, conn) {
       const cmd = {
         type: 'prune',
@@ -498,9 +519,12 @@ export async function startDaemon(opts = {}) {
     'tabs.list': (p, conn) => {
       const project = conn.meta?.project || null;
       const myId = conn.meta?.id || null;
+      const myAgent = conn.meta?.role === 'mcp' ? conn.meta.agent : null;
       return {
         // Human / extension tabs only; Playwright sessions have their own list below.
-        tabs: [...tabs.values()].filter((t) => hasSse(t.id) && !t.session && (p.all || t.project === project || !t.project)).map(({ id, url, title, control, extension }) => ({ id, url, title, control: !!control, ...(extension ? { extension: true } : {}) })),
+        tabs: [...tabs.values()]
+          .filter((t) => hasSse(t.id) && !t.session && (p.all || ((t.project === project || !t.project) && (!t.targetAgent || !myAgent || t.targetAgent === myAgent))))
+          .map(({ id, url, title, control, extension, targetAgent }) => ({ id, url, title, control: !!control, ...(extension ? { extension: true } : {}), ...(targetAgent ? { target_agent: targetAgent } : {}) })),
         // A provider's live view link carries its token: agents learn that one
         // exists, the human reads the link from `broizer status` (design 7.2).
         sessions: browsers.list().filter((s) => p.all || s.project === project).map((s) => ({
@@ -529,6 +553,7 @@ export async function startDaemon(opts = {}) {
         action: p.action,
         url: p.args?.url,
         project: me.project || null,
+        agent: me.agent || null,
         openTabs,
         hasSession: hasOwnSession,
       });
@@ -557,15 +582,17 @@ export async function startDaemon(opts = {}) {
       // One waiter per hook session id; a newer one supersedes the older.
       const sid = String(p.session || conn.meta?.id || newId('s'));
       const project = path.resolve(String(p.root || conn.meta?.project || ''));
+      const waitAgent = conn.meta?.role === 'mcp' ? conn.meta.agent : null;
+      const matchTarget = waitAgent ? null : hookMatcher(p.client || conn.meta?.client);
       if (!woken.has(sid)) woken.set(sid, Pins.wakeMark(store.state));
       waiters.get(sid)?.resolve({ superseded: true });
       waiters.delete(sid);
       // Comments that arrived while this session was busy wake it at once.
-      const missed = unseen(sid, project);
+      const missed = unseen(sid, project, { agent: waitAgent, matchTarget });
       if (Pins.hasItems(missed)) { deliver(sid, missed); return missed; }
       return new Promise((resolve) => {
         const timer = setTimeout(() => { if (waiters.get(sid) === w) waiters.delete(sid); resolve({ timeout: true }); }, Math.min(Number(p.timeout_ms) || 3600000, 86400000));
-        const w = { project, resolve: (v) => { clearTimeout(timer); resolve(v); } };
+        const w = { project, agent: waitAgent, matchTarget, resolve: (v) => { clearTimeout(timer); resolve(v); } };
         waiters.set(sid, w);
         conn.once('close', () => { if (waiters.get(sid) === w) waiters.delete(sid); clearTimeout(timer); });
       });

@@ -101,12 +101,12 @@ export function resolvePlaywrightSession({ explicit, defaultName = 'default', ow
 //       - `extension: true` and `control: false` -> ask the human to enable "Let agents drive"
 //         instead of silently spawning Playwright Chromium
 //   - otherwise -> Playwright
-export function pickBrowserTarget({ tab, session, provider, headless, action, url, project, openTabs = [], hasSession = false }) {
+export function pickBrowserTarget({ tab, session, provider, headless, action, url, project, agent = null, openTabs = [], hasSession = false }) {
   if (tab) return { kind: 'tab', tab };
   if (session || provider || headless !== undefined || hasSession) return { kind: 'playwright' };
   if (!project) return { kind: 'playwright' };
   const targetOrigin = action === 'goto' && url ? normalizeOrigin(url) : null;
-  const projectTabs = openTabs.filter((t) => t && !t.session && t.project === project && (!targetOrigin || t.origin === targetOrigin));
+  const projectTabs = openTabs.filter((t) => t && !t.session && t.project === project && (!targetOrigin || t.origin === targetOrigin) && (!t.targetAgent || !agent || t.targetAgent === agent));
   if (!projectTabs.length) return { kind: 'playwright' };
   const rank = (list) => [...list].sort((a, b) => (Number(!!b.extension) - Number(!!a.extension)) || ((b.seenAt || 0) - (a.seenAt || 0)));
   const drivable = rank(projectTabs.filter((t) => t.control));

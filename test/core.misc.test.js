@@ -81,6 +81,14 @@ test('pickBrowserTarget: prefers drivable extension tab, refuses Playwright when
   assert.deepEqual(pickBrowserTarget({ action: 'snapshot', headless: true, project: proj, openTabs: [extOff] }), { kind: 'playwright' });
   assert.deepEqual(pickBrowserTarget({ action: 'snapshot', project: proj, openTabs: [extOff], hasSession: true }), { kind: 'playwright' });
   assert.deepEqual(pickBrowserTarget({ action: 'snapshot', tab: 't_ext1', project: proj, openTabs: [extOff] }), { kind: 'tab', tab: 't_ext1' });
+
+  // Per-tab targetAgent: only the selected agent auto-drives or sees need_control; other agents ignore that tab.
+  const pinnedOn = { ...extOn, id: 't_pin1', targetAgent: 'antigravity@shop#2' };
+  const pinnedOff = { ...extOff, id: 't_pin2', targetAgent: 'antigravity@shop#2' };
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', project: proj, agent: 'antigravity@shop#2', openTabs: [pinnedOn] }), { kind: 'tab', tab: 't_pin1', auto: true });
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', project: proj, agent: 'antigravity@shop', openTabs: [pinnedOn] }), { kind: 'playwright' });
+  assert.equal(pickBrowserTarget({ action: 'snapshot', project: proj, agent: 'antigravity@shop#2', openTabs: [pinnedOff] }).kind, 'need_control');
+  assert.deepEqual(pickBrowserTarget({ action: 'snapshot', project: proj, agent: 'antigravity@shop', openTabs: [pinnedOff] }), { kind: 'playwright' });
 });
 
 test('resolvePlaywrightSession: isolates Playwright sessions per agent connection so extension and Playwright never confuse each other', () => {

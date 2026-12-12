@@ -298,3 +298,40 @@ test('parseDurationMs + prune + compactEvents + wakeItems across pruning', () =>
   const items = Pins.wakeItems(after.state, mark, '/p/a', nowLater);
   assert.deepEqual(items.pins.map((p) => p.id), [after.id]);
 });
+
+test('target_agent: scopes list, claim, reply, resolve, effects, coalesce, and wakeItems to one agent', () => {
+  let s = Pins.initialState();
+  const mark = Pins.wakeMark(s);
+  const openAll = create(s, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'anyone' } }); s = openAll.state;
+  const forTwo = create(s, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'only #2', target_agent: 'antigravity@a#2' } }); s = forTwo.state;
+
+  assert.equal(Pins.publicPin(Pins.get(s, forTwo.id, T0)).target_agent, 'antigravity@a#2');
+  assert.deepEqual(Pins.list(s, { status: 'pending', scope: 'project', project: '/p/a', agent: 'antigravity@a' }, T0).map((p) => p.id), [openAll.id]);
+  assert.deepEqual(Pins.list(s, { status: 'pending', scope: 'project', project: '/p/a', agent: 'antigravity@a#2' }, T0).map((p) => p.id), [openAll.id, forTwo.id]);
+
+  // Explicit claim / reply / resolve by another agent are refused; target agent succeeds.
+  assert.match(Pins.decide(s, { type: 'claim', id: forTwo.id, agent: 'antigravity@a' }, { now: T0 }).error, /addressed to antigravity@a#2/);
+  assert.match(Pins.decide(s, { type: 'reply', id: forTwo.id, agent: 'antigravity@a', message: 'hi' }, { now: T0 }).error, /addressed to antigravity@a#2/);
+  assert.match(Pins.decide(s, { type: 'resolve', id: forTwo.id, agent: 'antigravity@a', note: 'done' }, { now: T0 }).error, /addressed to antigravity@a#2/);
+  // Unaddressed claim for #1 picks openAll (skipping forTwo).
+  assert.equal(Pins.decide(s, { type: 'claim', project: '/p/a', agent: 'antigravity@a' }, { now: T0 }).id, openAll.id);
+  const claimedTwo = run(s, { type: 'claim', id: forTwo.id, agent: 'antigravity@a#2' });
+  assert.equal(claimedTwo.id, forTwo.id);
+
+  // Effects carry targetAgent and coalesce keeps distinct targets separate.
+  const fxTwo = Pins.effects(forTwo.events[0], s, T0);
+  assert.equal(fxTwo.find((e) => e.kind === 'agents').targetAgent, 'antigravity@a#2');
+  assert.equal(fxTwo.find((e) => e.kind === 'wake').targetAgent, 'antigravity@a#2');
+  const b1 = create(s, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'b1', batch: { id: 'b_same1', size: 2, index: 1 }, target_agent: 'antigravity@a#2' } });
+  const b2 = create(b1.state, { project: '/p/a', origin: 'http://localhost:3000', fields: { comment: 'b2', batch: { id: 'b_same1', size: 2, index: 2 }, target_agent: 'antigravity@a#2' } });
+  const coalesced = Pins.coalesce([...Pins.effects(b1.events[0], b2.state, T0), ...Pins.effects(b2.events[0], b2.state, T0)]);
+  const agentFx = coalesced.filter((e) => e.kind === 'agents');
+  assert.equal(agentFx.length, 1);
+  assert.equal(agentFx[0].event, 'pin.batch');
+  assert.equal(agentFx[0].targetAgent, 'antigravity@a#2');
+
+  // wakeItems filters targeted pins per waiter.
+  assert.deepEqual(Pins.wakeItems(s, mark, '/p/a', T0, { agent: 'antigravity@a' }).pins.map((p) => p.id), [openAll.id]);
+  assert.deepEqual(Pins.wakeItems(s, mark, '/p/a', T0, { agent: 'antigravity@a#2' }).pins.map((p) => p.id), [openAll.id, forTwo.id]);
+  assert.deepEqual(Pins.wakeItems(s, mark, '/p/a', T0).pins.map((p) => p.id), [openAll.id], 'anonymous hook does not wake for single-agent targeted pins');
+});

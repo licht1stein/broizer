@@ -351,6 +351,75 @@ test('mixed extension tab + Playwright session: two agents in the same project s
   void hPw;
 });
 
+test('per-tab target_agent: with three connected agents, comments and tab control go only to the chosen one', async (t) => {
+  const d = await daemon();
+  t.after(() => d.close());
+  const root = tmpDir('tt-target3');
+  const pushes = { a1: [], a2: [], a3: [] };
+  const a1 = await connectUnix(d.socket);
+  const a2 = await connectUnix(d.socket);
+  const a3 = await connectUnix(d.socket);
+  a1.on('push', (ev, data) => pushes.a1.push({ ev, data }));
+  a2.on('push', (ev, data) => pushes.a2.push({ ev, data }));
+  a3.on('push', (ev, data) => pushes.a3.push({ ev, data }));
+  t.after(() => { a1.close(); a2.close(); a3.close(); });
+  const h1 = await a1.call('hello', { root, name: 'shop', agent: 'antigravity@shop', origins: ['http://localhost:3000'] });
+  const h2 = await a2.call('hello', { root, name: 'shop', agent: 'antigravity@shop', origins: ['http://localhost:3000'] });
+  const h3 = await a3.call('hello', { root, name: 'shop', agent: 'antigravity@shop', origins: ['http://localhost:3000'] });
+  assert.deepEqual([h1.agent, h2.agent, h3.agent], ['antigravity@shop', 'antigravity@shop#2', 'antigravity@shop#3']);
+
+  const h = hub(d);
+  t.after(() => h.req.destroy());
+  await until(() => h.id());
+  const shop = { [PAGE_HEADER]: 'http://localhost:3000' };
+  await post(d.base, '/ext/watch', { hub: h.id(), tab: 't_only2' }, ext(shop));
+  const reg = await post(d.base, '/tabs/t_only2', { url: 'http://localhost:3000/', control: true, target_agent: 'antigravity@shop#2' }, ext(shop));
+  assert.equal(reg.status, 200);
+  assert.equal(reg.body.target_agent, 'antigravity@shop#2');
+
+  // 1. Only agent #2 sees the pinned tab in tabs.list (unless all: true).
+  assert.deepEqual((await a1.call('tabs.list', {})).tabs, []);
+  assert.deepEqual((await a3.call('tabs.list', {})).tabs, []);
+  const t2 = (await a2.call('tabs.list', {})).tabs;
+  assert.equal(t2.length, 1);
+  assert.equal(t2[0].id, 't_only2');
+  assert.equal(t2[0].target_agent, 'antigravity@shop#2');
+
+  // 2. Only agent #2 can drive the pinned tab; #1 and #3 are rejected explicitly.
+  await assert.rejects(a1.call('browser', { tab: 't_only2', action: 'snapshot' }), /pinned to antigravity@shop#2/);
+  await assert.rejects(a3.call('browser', { tab: 't_only2', action: 'snapshot' }), /pinned to antigravity@shop#2/);
+  const snap2 = a2.call('browser', { action: 'snapshot' });
+  const cmd2 = await until(() => h.got.find((m) => m.tab === 't_only2' && m.msg.type === 'cmd' && m.msg.action === 'snapshot'));
+  assert.equal(cmd2.msg.agent, 'antigravity@shop#2');
+  await post(d.base, `/cmd/${cmd2.msg.id}`, { ok: true, result: '- document "Only #2"' }, ext(shop));
+  assert.equal((await snap2).text, '- document "Only #2"');
+
+  // 3. A comment targeted to #2 pushes ONLY to #2, shows up ONLY in #2's pins.list, and refuses claim from #1/#3.
+  const sent = await post(d.base, '/events', { events: [pinEvent({ comment: 'fix header', target_agent: 'antigravity@shop#2' })] }, ext(shop));
+  const pid = sent.body.pins[0].id;
+  assert.equal(sent.body.pins[0].target_agent, 'antigravity@shop#2');
+  await until(() => pushes.a2.some((p) => p.ev === 'pin.created' && p.data.pin.id === pid));
+  assert.equal(pushes.a1.length, 0, 'agent #1 receives no push');
+  assert.equal(pushes.a3.length, 0, 'agent #3 receives no push');
+  assert.equal((await a1.call('pins.list', {})).pins.length, 0);
+  assert.equal((await a3.call('pins.list', {})).pins.length, 0);
+  assert.deepEqual((await a2.call('pins.list', {})).pins.map((p) => p.id), [pid]);
+  assert.equal((await a1.call('pins.claim', { id: pid })).ok, false);
+  assert.equal((await a3.call('pins.claim', { id: pid })).ok, false);
+  assert.equal((await a2.call('pins.claim', { id: pid })).ok, true);
+
+  // 4. Human reply on that pin pushes ONLY to #2.
+  await post(d.base, `/pins/${pid}/reply`, { message: 'make it bold' }, ext(shop));
+  await until(() => pushes.a2.some((p) => p.ev === 'pin.updated' && p.data.pin.id === pid));
+  assert.equal(pushes.a1.length, 0);
+  assert.equal(pushes.a3.length, 0);
+
+  // 5. Clearing target_agent opens the tab back up to all three agents.
+  await post(d.base, '/tabs/t_only2', { url: 'http://localhost:3000/', control: true, target_agent: null }, ext(shop));
+  assert.deepEqual((await a1.call('tabs.list', {})).tabs.map((x) => x.id), ['t_only2']);
+  assert.deepEqual((await a3.call('tabs.list', {})).tabs.map((x) => x.id), ['t_only2']);
+});
+
 test('HTTP: a /live stream that names another origin\'s tab gets none of its commands', async (t) => {
   const d = await daemon();
   t.after(() => d.close());

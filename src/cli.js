@@ -113,7 +113,7 @@ async function cmdHook(args) {
   const { connectDaemon, pinLine, wakeText, replyLine, awaitingItem } = await import('./mcp.js');
   let d;
   try { d = await connectDaemon({ autostart: which === 'wake' }); } catch { process.exit(0); }
-  await d.call('hello', { root, role: 'hook', agent: 'hook' });
+  await d.call('hello', { root, role: 'hook', agent: 'hook', client: which === 'agy' ? 'antigravity' : 'claude' });
   if (which === 'prompt' || which === 'agy') {
     if (which === 'agy' && Number(input.invocationNum || 0) > 0) {
       process.stdout.write('{}\n');
@@ -393,7 +393,7 @@ async function cmdStatus() {
   row('comments', `${i.open_pins} open${i.resolved_pins ? `, ${dim(i.resolved_pins + ' resolved')}` : ''}${i.inbox ? `, ${yellow(i.inbox + ' in the inbox')}` : ''}`);
   say('');
   for (const a of i.agents) row(green('●') + ' agent', `${bold(a.agent)} ${dim(tilde(a.project))}`);
-  for (const t of i.tabs) row((t.control ? yellow('◉') : '○') + ' tab', `${t.title || t.url} ${dim(t.id)}${t.control ? yellow('  agents may drive') : ''}`);
+  for (const t of i.tabs) row((t.control ? yellow('◉') : '○') + ' tab', `${t.title || t.url} ${dim(t.id)}${t.control ? yellow('  agents may drive') : ''}${t.target_agent ? violet(`  only ${t.target_agent}`) : ''}`);
   for (const s of i.sessions) row(violet('▶') + ' browser', `${bold(s.name)} ${dim(s.headless ? 'headless' : 'headed')} ${s.paused ? yellow('stopped by human') : ''} ${dim(s.tabs.map((t) => t.url).join(', '))}${s.view ? dim(`  watch: ${s.view}`) : ''}${s.live_view ? `\n      ${dim('live view:')} ${s.live_view}` : ''}`);
   if (!i.agents.length && !i.tabs.length && !i.sessions.length) say(`  ${dim('No agents or tabs connected yet.')}`);
   say('');

@@ -368,9 +368,17 @@
   var pins = {}; // id -> pin (this origin)
   var agentsOnline = [];
   var control = false;
+  var targetAgent = '';
   try { control = sessionStorage.getItem('broizer:control') === '1'; } catch (e) {}
+  try { targetAgent = sessionStorage.getItem('broizer:target') || ''; } catch (e) {}
   function registerTab() {
-    api('POST', '/tabs/' + tab, { url: scrubString(location.href), title: cap(document.title, 200), session: SESSION || null, control: SESSION ? undefined : control }).then(function (r) { if (r.agents) setAgents(r.agents); }, function () {});
+    api('POST', '/tabs/' + tab, {
+      url: scrubString(location.href),
+      title: cap(document.title, 200),
+      session: SESSION || null,
+      control: SESSION ? undefined : control,
+      target_agent: SESSION ? null : (targetAgent || null)
+    }).then(function (r) { if (r.agents) setAgents(r.agents); }, function () {});
   }
   function liveOpen() { setConn(true); registerTab(); loadPins(); }
   function liveMsg(msg) {
@@ -470,7 +478,20 @@
     '.tb button.sendall:disabled{background:var(--bg2);color:var(--muted);cursor:default;opacity:.7}.tb button.sendall:disabled .kbd{background:var(--line);color:var(--muted)}',
     '.tb button.bh.off{color:var(--amber)}',
     '.kbd{font:11px ui-monospace,Menlo,monospace;padding:1px 5px;border-radius:5px;background:var(--bg2);color:var(--muted)}.on .kbd{background:rgba(255,255,255,.22);color:#fff}',
-    '.presence{display:flex;align-items:center;padding:0 6px 0 4px}.presence .av{width:24px;height:24px;font-size:10px;margin-left:-6px;border:2px solid var(--bg)}.presence .av:first-child{margin-left:0}',
+    '.presence{display:flex;align-items:center;padding:0 5px!important;min-width:0!important;gap:4px!important}.presence:empty{display:none}.tb button.presence.pinned{background:rgba(124,92,255,.14);color:var(--fg);box-shadow:inset 0 0 0 1px rgba(124,92,255,.45)}',
+    '.presence .av{width:24px;height:24px;font-size:10px;margin-left:-6px;border:2px solid var(--bg);transition:opacity .15s,transform .15s}.presence .av:first-child{margin-left:0}',
+    '.presence .av.sel{position:relative;z-index:1;box-shadow:0 0 0 2px var(--accent)}.presence .av.dim{opacity:.28;filter:grayscale(.6)}.presence .av.off{border-style:dashed;opacity:.75}',
+    '.presence .more{font-size:11px;font-weight:700;color:var(--muted);margin-left:1px}',
+    '.apick{display:none;flex-direction:column;min-width:220px;max-width:300px;padding:6px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:auto;animation:fade .15s ease}',
+    '.cl:not(.collapsed) .apick.open{display:flex}',
+    '.apick .aph{padding:4px 8px 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}',
+    '.apick button.ap{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:8px;text-align:left;color:var(--fg);transition:background .12s}',
+    '.apick button.ap:hover{background:var(--bg2)}.apick button.ap.on{background:rgba(124,92,255,.12);font-weight:600}',
+    '.apick button.ap .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.apick button.ap .sub{font-size:11px;color:var(--muted)}',
+    '.apick button.ap .chk{width:15px;height:15px;color:var(--accent);opacity:0;flex:none}.apick button.ap.on .chk{opacity:1}',
+    '.apick .av{width:22px;height:22px;font-size:10px}',
+    '.apick .allav{width:22px;height:22px;border-radius:50%;background:var(--bg2);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:none}',
     '.dot{width:7px;height:7px;border-radius:50%;background:#a1a1aa;margin:0 6px}.dot.live{background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.18)}',
     /* avatars */
     '.av{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#fff;letter-spacing:.02em}',
@@ -562,8 +583,9 @@
     '<button class="bl" title="All comments">' + ICON.list + '<span class="count">0</span></button>' +
     '<button class="bh" title="Hide / show comment markers (H)">' + ICON.eye + '</button><span class="sep"></span>' +
     '<button class="sendall" disabled title="Send all comments together"></button><span class="sep"></span>' +
-    '<span class="presence"></span>' +
+    '<button class="presence" type="button"></button>' +
     (SESSION ? '' : '<button class="bd" title="Let agents drive this tab">' + ICON.wheel + '</button>') + '</span></div>' +
+    '<div class="apick"></div>' +
     '<div class="strip"><span class="pulse"></span><span class="who"></span><span class="what"></span><span class="spin"></span><button class="sbtn"></button></div>' +
     '<div class="db"><span class="t"></span><button class="dk">Keep</button><button class="dd">Discard</button></div></div>' +
     '</div>';
@@ -571,12 +593,12 @@
   var $ = function (s) { return shadow.querySelector(s); };
   var E = {
     ui: $('.ui'), layer: $('.layer'), pinsLayer: $('.pins'), hover: $('.hover-box'), drag: $('.drag'), tb: $('.tb'), bc: $('.bc'), bl: $('.bl'), count: $('.count'),
-    dot: $('.dot'), presence: $('.presence'), bd: $('.bd'), panel: $('.panel'), pclear: $('.pclear'), list: $('.list'), strip: $('.strip'), who: $('.who'), what: $('.what'), sbtn: $('.sbtn'),
+    dot: $('.dot'), presence: $('.presence'), apick: $('.apick'), bd: $('.bd'), panel: $('.panel'), pclear: $('.pclear'), list: $('.list'), strip: $('.strip'), who: $('.who'), what: $('.what'), sbtn: $('.sbtn'),
     acur: $('.acur'), atag: $('.acur .tag'), aring: $('.aring'),
     cl: $('.cl'), pill: $('.pill'), bopen: $('.bdg.open'), bdr: $('.bdg.dr'), mstop: $('.mini.stop'), msend: $('.mini.send'),
     db: $('.db'), dbt: $('.db .t'), dk: $('.db .dk'), dd: $('.db .dd'), bh: $('.bh'), send: $('.sendall')
   };
-  var ui = { commenting: false, openId: null, drafts: [], confirm: false, filter: 'open', panel: false, markers: {}, els: {}, seen: {} };
+  var ui = { commenting: false, openId: null, drafts: [], confirm: false, filter: 'open', panel: false, picker: false, markers: {}, els: {}, seen: {} };
 
   var mount = function () { if (!host.isConnected) (document.body || document.documentElement).appendChild(host); };
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
@@ -595,9 +617,11 @@
   function avatar(name, human) {
     var a = el('span', 'av');
     if (human) { a.textContent = 'You'.charAt(0); a.style.background = '#3f3f46'; return a; }
-    var parts = String(name || 'agent').split('@')[0].split(/[-_\s.]+/).filter(Boolean);
-    a.textContent = ((parts[0] || 'a').charAt(0) + (parts[1] || '').charAt(0)).toUpperCase();
-    a.style.background = 'hsl(' + hue(String(name)) + ' 62% 52%)';
+    var raw = String(name || 'agent');
+    var numM = /#(\d+)$/.exec(raw);
+    var parts = raw.split('@')[0].split(/[-_\s.]+/).filter(Boolean);
+    a.textContent = numM ? ((parts[0] || 'a').charAt(0) + numM[1]).toUpperCase() : ((parts[0] || 'a').charAt(0) + (parts[1] || '').charAt(0)).toUpperCase();
+    a.style.background = 'hsl(' + hue(raw) + ' 62% 52%)';
     a.title = name;
     return a;
   }
@@ -611,11 +635,75 @@
     setTimeout(function () { t.remove(); }, 2200);
   }
   function setConn(on) { E.dot.classList.toggle('live', on); E.dot.title = on ? 'Connected to broizer' : 'broizer daemon not reachable at ' + base; }
+  function renderPresence() {
+    var list = agentsOnline.slice();
+    E.presence.textContent = '';
+    E.presence.classList.toggle('pinned', !!targetAgent);
+    var shown = list.slice(0, 4);
+    if (targetAgent && shown.indexOf(targetAgent) < 0) shown = [targetAgent].concat(shown.slice(0, 3));
+    shown.forEach(function (n) {
+      var a = avatar(n);
+      if (targetAgent) {
+        if (n === targetAgent) a.classList.add(list.indexOf(n) >= 0 ? 'sel' : 'off');
+        else a.classList.add('dim');
+      }
+      E.presence.appendChild(a);
+    });
+    if (list.length > 4) E.presence.appendChild(el('span', 'more', '+' + (list.length - 4)));
+    E.presence.title = targetAgent
+      ? 'Talking only to ' + targetAgent + (list.indexOf(targetAgent) < 0 ? ' (offline)' : '') + ' on this tab \u00b7 click to change'
+      : list.length ? list.join(', ') + ' listening \u00b7 click to talk to one agent on this tab' : 'No agent connected';
+    if (ui.picker) renderPicker();
+  }
+  function renderPicker() {
+    E.apick.textContent = '';
+    E.apick.appendChild(el('div', 'aph', 'Talk to on this tab'));
+    var addRow = function (name, label, sub, avNode, active) {
+      var b = el('button', 'ap' + (active ? ' on' : ''));
+      b.type = 'button';
+      b.appendChild(avNode);
+      b.appendChild(el('span', 'nm', label));
+      if (sub) b.appendChild(el('span', 'sub', sub));
+      var chk = el('span', 'chk');
+      chk.innerHTML = ICON.check;
+      b.appendChild(chk);
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        setTargetAgent(active && name ? '' : name);
+      });
+      E.apick.appendChild(b);
+    };
+    addRow('', 'All agents', agentsOnline.length ? String(agentsOnline.length) : '', el('span', 'allav', '*'), !targetAgent);
+    var names = agentsOnline.slice();
+    if (targetAgent && names.indexOf(targetAgent) < 0) names.unshift(targetAgent);
+    names.forEach(function (n) {
+      var offline = agentsOnline.indexOf(n) < 0;
+      addRow(n, n, offline ? 'offline' : '', avatar(n), targetAgent === n);
+    });
+  }
+  function togglePicker(on) {
+    ui.picker = on === undefined ? !ui.picker : !!on;
+    if (ui.picker && !agentsOnline.length && !targetAgent) ui.picker = false;
+    E.apick.classList.toggle('open', ui.picker);
+    E.presence.setAttribute('aria-expanded', String(ui.picker));
+    if (ui.picker) renderPicker();
+  }
+  function setTargetAgent(name, silent) {
+    targetAgent = name ? String(name) : '';
+    try {
+      if (targetAgent) sessionStorage.setItem('broizer:target', targetAgent);
+      else sessionStorage.removeItem('broizer:target');
+    } catch (e) {}
+    togglePicker(false);
+    renderPresence();
+    updateCluster();
+    if (typeof drive === 'function') drive({});
+    registerTab();
+    if (!silent) toast(targetAgent ? 'Talking only to ' + targetAgent + ' on this tab' : 'Talking to all agents on this tab');
+  }
   function setAgents(list) {
     agentsOnline = list;
-    E.presence.textContent = '';
-    list.slice(0, 3).forEach(function (n) { E.presence.appendChild(avatar(n)); });
-    E.presence.title = list.length ? list.join(', ') + ' listening' : 'No agent connected';
+    renderPresence();
   }
 
   // ------------------------------------------------------- comment mode
@@ -736,6 +824,7 @@
     var id = 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     var ev = { type: 'pin', id: id, comment: cap(comment, 4000), url: scrubString(location.href), title: cap(document.title, 200), anchor: ar.anchor, region: ar.region, viewport: { width: innerWidth, height: innerHeight, dpr: window.devicePixelRatio || 1 } };
     if (batch) ev.batch = batch;
+    if (targetAgent && !SESSION) ev.target_agent = targetAgent;
     for (var k in d) ev[k] = d[k];
     try { var sel = String(window.getSelection()); if (sel) ev.selection = cap(sel, 500); } catch (e) {}
     return ev;
@@ -769,7 +858,8 @@
       updateCluster();
       try { localStorage.setItem('broizer:tip', '1'); } catch (e) {}
       updateCluster();
-      toast('Sent ' + made.length + ' comment' + (made.length === 1 ? '' : 's') + (agentsOnline.length ? ' to ' + agentsOnline[0] : ''));
+      var toWho = targetAgent ? ' to ' + targetAgent : (agentsOnline.length > 1 ? ' to ' + agentsOnline.length + ' agents' : agentsOnline.length ? ' to ' + agentsOnline[0] : '');
+      toast('Sent ' + made.length + ' comment' + (made.length === 1 ? '' : 's') + toWho);
     }, function () {
       ui.sending = false;
       var ids = {};
@@ -1066,7 +1156,7 @@
     var comp = el('div', 'comp');
     var ta = el('textarea');
     ta.rows = 1;
-    ta.placeholder = draft ? 'Comment for your agent (Enter to save)' : 'Reply (Enter to post)';
+    ta.placeholder = draft ? ('Comment for ' + (targetAgent || 'your agent') + ' (Enter to save)') : 'Reply (Enter to post)';
     if (draft) ta.value = p.text;
     var post = el('button', 'post');
     post.innerHTML = ICON.send;
@@ -1179,6 +1269,10 @@
       var meta = el('div', 'meta');
       var chip = el('span', 'chip ' + p.status, p.status === 'claimed' ? p.claimed_by : p.status === 'resolved' ? 'Resolved' : 'Open');
       meta.appendChild(chip);
+      if (p.target_agent) {
+        meta.appendChild(document.createTextNode(' '));
+        meta.appendChild(el('span', 'chip', 'to ' + p.target_agent));
+      }
       var replies = (p.thread || []).filter(function (t) { return t.from !== 'system'; }).length - 1;
       var path = ''; try { path = new URL(p.url).pathname; } catch (e) {}
       meta.appendChild(document.createTextNode('  ' + (replies > 0 ? replies + (replies === 1 ? ' reply · ' : ' replies · ') : '') + path + ' · ' + ago(p.created_at)));
@@ -1419,6 +1513,7 @@
   try { collapsed = localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) {}
   function setCollapsed(on, remember) {
     collapsed = !!on;
+    if (collapsed && ui.picker) togglePicker(false);
     if (remember !== false) { try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch (e) {} }
     E.cl.classList.toggle('collapsed', collapsed);
     E.pill.setAttribute('aria-expanded', String(!collapsed));
@@ -1437,7 +1532,7 @@
     E.msend.textContent = 'Send (' + n + ')';
     E.send.disabled = n === 0;
     E.send.innerHTML = 'Send (' + n + ') <span class="kbd">' + (mac ? '\u2318\u21e7\u21b5' : 'Ctrl+Shift+\u21b5') + '</span>';
-    E.send.title = n ? 'Send all ' + n + ' comment' + (n === 1 ? '' : 's') + ' to your agent together' : 'Nothing to send yet: press C and click anything';
+    E.send.title = n ? 'Send all ' + n + ' comment' + (n === 1 ? '' : 's') + ' to ' + (targetAgent || 'your agent') + ' together' : 'Nothing to send yet: press C and click anything';
     var word = n === 1 ? '1 unsent comment' : n + ' unsent comments';
     var tip = !tipDone();
     E.db.classList.toggle('show', n > 0 || ui.commenting || ui.confirm || tip);
@@ -1464,6 +1559,9 @@
   E.msend.addEventListener('click', sendDrafts);
   E.bc.addEventListener('click', function () { closeBubble(); setCommenting(!ui.commenting); });
   E.bl.addEventListener('click', function () { togglePanel(); });
+  E.presence.addEventListener('click', function (ev) { ev.stopPropagation(); togglePicker(); });
+  document.addEventListener('click', function (ev) { if (ui.picker && !ours(ev.target)) togglePicker(false); }, true);
+  shadow.addEventListener('click', function (ev) { if (ui.picker && !E.apick.contains(ev.target) && !E.presence.contains(ev.target)) togglePicker(false); });
   if (E.bd) {
     E.bd.addEventListener('click', function () {
       control = !control;
@@ -1471,7 +1569,7 @@
       E.bd.classList.toggle('on', control);
       registerTab();
       drive({ live: control });
-      toast(control ? 'Agents may now drive this tab' : 'Agent control off');
+      toast(control ? (targetAgent ? targetAgent + ' may now drive this tab' : 'Agents may now drive this tab') : 'Agent control off');
     });
     E.bd.classList.toggle('on', control);
   }
@@ -1483,6 +1581,7 @@
   var typing = function (t) { return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      if (ui.picker) { togglePicker(false); return; }
       if (ui.confirm) { ui.confirm = false; updateCluster(); return; }
       if (ui.bubble) { closeBubble(); return; }
       if (ui.commenting) { setCommenting(false); return; }
@@ -1517,7 +1616,7 @@
     // (Playwright would wait 15 s for an element covered by the strip).
     E.ui.classList.toggle('acting', !!dstate.action && !dstate.paused);
     var who = dstate.agent || (agentsOnline[0] || 'Agent');
-    E.who.textContent = dstate.paused ? 'Stopped' : SESSION ? who + ' is driving' : 'Agents may drive this tab';
+    E.who.textContent = dstate.paused ? 'Stopped' : SESSION ? who + ' is driving' : (targetAgent ? targetAgent + ' may drive this tab' : 'Agents may drive this tab');
     E.what.textContent = dstate.paused ? 'the agent will ask before continuing' : dstate.action ? (dstate.label || dstate.action) + '…' : '';
     E.sbtn.textContent = dstate.paused ? 'Resume' : 'Stop';
     E.sbtn.className = 'sbtn' + (dstate.paused ? '' : ' stop');
@@ -1796,7 +1895,7 @@
     isCollapsed: function () { return collapsed; },
     selector: function (n) { var e = typeof n === 'string' ? document.querySelector(n) : n; return e ? selectorFor(e) : null; },
     rect: function (name) {
-      var n = { send: E.send, eye: E.bh, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib'), comment: E.bc, list: E.bl, drive: E.bd, clear: E.pclear, resolved: shadow.querySelector('.seg button[data-f="resolved"]'), reply: ui.bubble && ui.bubble.querySelector('textarea') }[name];
+      var n = { send: E.send, eye: E.bh, discard: E.dd, keep: E.dk, pill: E.pill, stop: E.mstop, strip: E.strip, cluster: E.cl, minisend: E.msend, panel: E.panel, bubble: ui.bubble, trash: ui.bubble && ui.bubble.querySelector('.ib'), comment: E.bc, list: E.bl, drive: E.bd, presence: E.presence, picker: E.apick, clear: E.pclear, resolved: shadow.querySelector('.seg button[data-f="resolved"]'), reply: ui.bubble && ui.bubble.querySelector('textarea') }[name];
       var pm = /^pin:(.+)$/.exec(name);
       if (pm) n = ui.markers[pm[1]] && ui.markers[pm[1]].pin;
       var m = /^draft(\d+)$/.exec(name);
@@ -1809,6 +1908,7 @@
     drafts: function () { return ui.drafts.map(function (d) { return { id: d.id, number: d.number, text: d.text }; }); },
     send: sendDrafts,
     control: function (on) { if (E.bd && !!on !== control) E.bd.click(); return control; },
+    target: function (name) { if (name !== undefined) setTargetAgent(name || '', true); return targetAgent || null; },
     agentCursor: function () { return E.acur.style.opacity === '1'; },
     workboxes: function () { return Object.keys(ui.markers).filter(function (id) { return ui.markers[id].work && ui.markers[id].work.style.display !== 'none'; }).length; },
     pins: function () { return Object.keys(pins).map(function (id) { var p = pins[id]; return { id: id, number: p.number, status: p.status, claimed_by: p.claimed_by, thread: (p.thread || []).length }; }); }

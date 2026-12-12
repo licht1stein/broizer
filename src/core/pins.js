@@ -56,7 +56,7 @@ export function cleanBatch(b) {
 // What a page may see of a pin: no local paths, no other projects' data.
 export const publicPin = (p) => p && {
   id: p.id, number: p.number, status: p.status, comment: p.comment, url: p.url, page_key: p.page_key, selector: p.selector, tag: p.tag,
-  anchor: p.anchor, region: p.region, text: p.text, batch: p.batch || null, created_at: p.created_at, claimed_by: p.claimed_by, resolved_by: p.resolved_by, thread: p.thread, session: p.session || null, rev: p.rev || 0,
+  anchor: p.anchor, region: p.region, text: p.text, batch: p.batch || null, target_agent: p.target_agent || null, created_at: p.created_at, claimed_by: p.claimed_by, resolved_by: p.resolved_by, thread: p.thread, session: p.session || null, rev: p.rev || 0,
 };
 
 // Effective status: a claim whose lease ran out is pending again.
@@ -95,12 +95,25 @@ const SCOPE = {
   mine: (p, project) => p.project === project || !p.project,
 };
 
-export function list(state, { status = 'pending', scope = 'all', project = null, origin, pageKey, limit = 100 } = {}, now) {
+export function cleanTarget(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  return s ? text(s).slice(0, 120) : null;
+}
+
+const matchesRecipient = (p, agent, matchTarget) => {
+  if (!p.target_agent) return true;
+  if (agent) return p.target_agent === agent;
+  if (matchTarget) return !!matchTarget(p.target_agent);
+  return true;
+};
+
+export function list(state, { status = 'pending', scope = 'all', project = null, origin, pageKey, agent = null, matchTarget = null, limit = 100 } = {}, now) {
   const byStatus = STATUS[status] || STATUS.pending;
   const byScope = SCOPE[scope] || SCOPE.all;
   return state.order
     .map((id) => view(state.pins[id], now))
-    .filter((p) => byStatus(p) && byScope(p, project) && (!origin || p.origin === origin) && (!pageKey || p.page_key === pageKey))
+    .filter((p) => byStatus(p) && byScope(p, project) && (!origin || p.origin === origin) && (!pageKey || p.page_key === pageKey) && matchesRecipient(p, agent, matchTarget))
     .slice(0, clampInt(limit, 1, 1000, 100));
 }
 
@@ -108,8 +121,8 @@ export const nextNumber = (state, origin) =>
   1 + state.order.reduce((n, id) => (state.pins[id].origin === origin ? Math.max(n, state.pins[id].number) : n), 0);
 
 // Oldest claimable pin for a project: its own first, then the inbox.
-export const nextClaimable = (state, project, now) =>
-  list(state, { status: 'pending', scope: 'mine', project, limit: 1000 }, now).sort((a, b) => !a.project - !b.project)[0] || null;
+export const nextClaimable = (state, project, now, agent = null) =>
+  list(state, { status: 'pending', scope: 'mine', project, agent, limit: 1000 }, now).sort((a, b) => !a.project - !b.project)[0] || null;
 
 // -------------------------------------------------------------- commands
 
@@ -130,6 +143,7 @@ const COMMANDS = {
       page_key: c.pageKey || null,
       comment: text(fields.comment),
       batch: cleanBatch(fields.batch),
+      target_agent: cleanTarget(fields.target_agent),
       number: nextNumber(state, c.origin || null),
       status: 'pending',
       created_at: at,
@@ -144,9 +158,10 @@ const COMMANDS = {
 
   claim(state, c, { now }) {
     if (!c.agent) return fail('agent is required');
-    const target = c.id ? get(state, c.id, now) : nextClaimable(state, c.project, now);
+    const target = c.id ? get(state, c.id, now) : nextClaimable(state, c.project, now, c.agent);
     if (!target) return fail(c.id ? 'no such pin: ' + c.id : 'no pending comments');
     if (target.status === 'resolved') return fail('pin is already resolved');
+    if (target.target_agent && target.target_agent !== c.agent) return fail(`pin is addressed to ${target.target_agent}`);
     if (target.status === 'claimed' && target.claimed_by !== c.agent) return fail(`pin is claimed by ${target.claimed_by} until ${target.lease_until}`);
     const lease = clampInt(c.leaseSeconds, 10, 86400, LEASE_DEFAULT);
     return one({ type: 'claimed', at: iso(now), id: target.id, agent: c.agent, until: iso(now + lease * 1000), renew: target.status === 'claimed', adopt: !target.project && c.project ? c.project : null }, { id: target.id });
@@ -164,6 +179,7 @@ const COMMANDS = {
     if (!p) return fail('no such pin: ' + c.id);
     if (!c.message || !String(c.message).trim()) return fail('message is required');
     const from = c.from === 'human' ? 'human' : 'agent';
+    if (from === 'agent' && p.target_agent && c.agent && p.target_agent !== c.agent) return fail(`pin is addressed to ${p.target_agent}`);
     return one({ type: 'replied', at: iso(now), id: p.id, from, author: c.agent || (from === 'human' ? 'You' : 'agent'), message: text(c.message) }, { id: p.id });
   },
 
@@ -173,6 +189,7 @@ const COMMANDS = {
     if (!c.agent) return fail('agent is required');
     if (p.status === 'resolved') return fail('pin is already resolved');
     const by = c.by === 'human' ? 'human' : 'agent';
+    if (by === 'agent' && p.target_agent && p.target_agent !== c.agent) return fail(`pin is addressed to ${p.target_agent}`);
     if (by === 'agent' && p.status === 'claimed' && p.claimed_by !== c.agent) return fail(`pin is claimed by ${p.claimed_by}; only that agent can resolve it until ${p.lease_until}`);
     return one({ type: 'resolved', at: iso(now), id: p.id, agent: c.agent, by, note: text(c.note) }, { id: p.id });
   },
@@ -329,36 +346,38 @@ export function effects(e, state, now) {
   if (!pin) return [];
   const verb = { created: 'created', claimed: 'claim', released: 'release', replied: 'reply', resolved: 'resolve', reopened: 'reopen', adopted: 'adopt' }[e.type];
   const byHuman = e.type === 'reopened' || (e.type === 'replied' && e.from === 'human') || (e.type === 'resolved' && e.by === 'human');
+  const targetAgent = pin.target_agent || null;
   return [
     { kind: 'pages', origin: pin.origin, msg: { type: 'pin', pin: publicPin(pin), event: verb } },
-    ...(e.type === 'created' ? [{ kind: 'agents', project: pin.project, event: 'pin.created', data: { pin } }, { kind: 'wake', project: pin.project }] : []),
-    ...(e.type === 'adopted' || byHuman ? [{ kind: 'wake', project: pin.project }] : []),
-    ...(byHuman ? [{ kind: 'agents', project: pin.project, event: 'pin.updated', data: { pin, event: verb } }] : []),
+    ...(e.type === 'created' ? [{ kind: 'agents', project: pin.project, targetAgent, event: 'pin.created', data: { pin } }, { kind: 'wake', project: pin.project, targetAgent }] : []),
+    ...(e.type === 'adopted' || byHuman ? [{ kind: 'wake', project: pin.project, targetAgent }] : []),
+    ...(byHuman ? [{ kind: 'agents', project: pin.project, targetAgent, event: 'pin.updated', data: { pin, event: verb } }] : []),
     ...(pin.project ? [{ kind: 'mirror', root: pin.project }] : []),
   ];
 }
 
 // Several pins created by one page action (same batch id, same project) reach
 // the agent as ONE push, and one wake per project; a lone pin is unchanged.
-//   { kind: 'agents', project, event: 'pin.batch', data: { batch, pins } }
+//   { kind: 'agents', project, targetAgent, event: 'pin.batch', data: { batch, pins } }
 export function coalesce(list) {
   const out = [];
   const batches = new Map();
   for (const e of list) {
     const pin = e.kind === 'agents' && e.event === 'pin.created' ? e.data.pin : null;
     if (pin && pin.batch) {
-      const key = `${e.project}\0${pin.batch.id}`;
+      const targetAgent = e.targetAgent || pin.target_agent || null;
+      const key = `${e.project}\0${targetAgent || ''}\0${pin.batch.id}`;
       const hit = batches.get(key);
       if (hit) { hit.data.pins.push(pin); continue; }
-      const g = { kind: 'agents', project: e.project, event: 'pin.batch', data: { batch: pin.batch.id, pins: [pin] } };
+      const g = { kind: 'agents', project: e.project, targetAgent, event: 'pin.batch', data: { batch: pin.batch.id, pins: [pin] } };
       batches.set(key, g);
       out.push(g);
       continue;
     }
-    if (e.kind === 'wake' && out.some((o) => o.kind === 'wake' && o.project === e.project)) continue;
+    if (e.kind === 'wake' && out.some((o) => o.kind === 'wake' && o.project === e.project && (o.targetAgent || null) === (e.targetAgent || null))) continue;
     out.push(e);
   }
-  return out.map((e) => (e.event === 'pin.batch' && e.data.pins.length === 1 ? { kind: 'agents', project: e.project, event: 'pin.created', data: { pin: e.data.pins[0] } } : e));
+  return out.map((e) => (e.event === 'pin.batch' && e.data.pins.length === 1 ? { kind: 'agents', project: e.project, targetAgent: e.targetAgent || null, event: 'pin.created', data: { pin: e.data.pins[0] } } : e));
 }
 
 // ------------------------------------------------------------ wake hooks
@@ -377,14 +396,17 @@ const agentBefore = (p, t) => {
 };
 
 // -> { pins: [new comments], replies: [{ pin, messages, asked }] }
-export function wakeItems(state, mark, project, now) {
+export function wakeItems(state, mark, project, now, opts = {}) {
+  const agent = typeof opts === 'string' ? opts : (opts?.agent || null);
+  const matchTarget = typeof opts === 'object' && opts?.matchTarget ? opts.matchTarget : (!agent ? () => false : null);
   const seen = new Set([...(mark.known || []), ...(mark.seen || [])]);
-  const pins = list(state, { status: 'pending', scope: 'mine', project, limit: 1000 }, now).filter((p) => !seen.has(p.id));
+  const pins = list(state, { status: 'pending', scope: 'mine', project, agent, matchTarget, limit: 1000 }, now).filter((p) => !seen.has(p.id));
   const fresh = new Set(pins.map((p) => p.id));
   const replies = [];
   for (const id of state.order) {
     const pin = get(state, id, now);
     if (!pin || fresh.has(id) || pin.project !== project || mark.replies[id] === undefined) continue;
+    if (!matchesRecipient(pin, agent, matchTarget)) continue;
     const news = activity(pin).slice(mark.replies[id]);
     if (!news.length) continue;
     replies.push({ pin, messages: news.map(toMessage), asked: (agentBefore(pin, news[0]) || {}).message || null });
