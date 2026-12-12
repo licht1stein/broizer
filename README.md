@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/d66fd6d1-544d-454c-8fe7-2f070003bef4
 - **Like working with a co-worker.** Comments wake your agent immediately — no polling, no switching back to the terminal. Watch its cursor click your pin, spotlight the element it's working on, type questions or replies live, and check it off when done.
 - **Let agents drive *your* browser — safely.** Toggle **Let agents drive** to let an agent click, type, and verify fixes inside your real logged-in tab, with a live cursor and a red **Stop** button always one click away. Uses **~2× fewer tool calls and ~3× fewer tokens** than Playwright MCP or Chrome DevTools MCP ([benchmarks](docs/benchmarks.md)).
 - **Built for multi-agent workflows.** Auto-configures **Claude Code**, **Codex**, **opencode**, **pi**, and **Antigravity** (plus Cursor and any MCP client). Running several chats on the same project? Click the avatars in the toolbar to pick the exact chat for that tab — by its real conversation title.
-- **100% local & private.** One tiny daemon on `127.0.0.1`. Nothing leaves your machine; tokens, cookies, and API keys are redacted automatically.
+- **Local daemon, scrubbed by default.** One tiny daemon on `127.0.0.1` — no broizer cloud or accounts. Tokens, cookies, and API keys in URLs, headers, and logs are redacted automatically before anything reaches your agent.
 
 | Drop several comments, send together | Live threaded replies on the page | Agent driving your tab (opt-in) |
 | --- | --- | --- |
