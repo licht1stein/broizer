@@ -21,7 +21,7 @@ import { isAlarming } from './core/telemetry.js';
 import { cwdForPort, cachedCwdForPort } from './sys/ports.js';
 import { installedAgents as defaultInstalledAgents, launchAgent as defaultLaunchAgent, inspectGlobalMcp as defaultInspectMcp, setupGlobalMcp as defaultSetupMcp } from './sys/launch.js';
 import { wakeClient as defaultWakeClient } from './sys/wake.js';
-import { agentLabel, launchPrompt } from './core/agents.js';
+import { agentLabel, launchPrompt, cleanLabel, sortAgentDetails } from './core/agents.js';
 import { pushWakeMessage } from './core/tools.js';
 import { Browsers } from './browser/session.js';
 import { Views } from './browser/cast.js';
@@ -112,6 +112,23 @@ export async function startDaemon(opts = {}) {
 
   // ------------------------------------------------- effects (pushes)
   const agentNames = (project) => [...agents].filter((c) => c.meta && (!project || c.meta.project === project)).map((c) => c.meta.agent);
+  const agentDetailsFor = (project, tabId = null) => sortAgentDetails(
+    [...agents]
+      .filter((c) => c.meta && (!project || c.meta.project === project))
+      .map((c) => ({
+        agent: c.meta.agent,
+        label: c.meta.label || null,
+        branch: c.meta.branch || null,
+        subdir: c.meta.subdir || null,
+        terminal: c.meta.terminal || null,
+        pid: c.meta.pid || null,
+        since: c.meta.since || null,
+        lastActiveAt: c.meta.lastActiveAt || null,
+        lastAction: c.meta.lastAction || null,
+        lastTab: c.meta.lastTab || null,
+      })),
+    { tabId, targetAgent: (tabId && tabs.get(tabId)?.targetAgent) || null }
+  );
   const hookMatcher = (client) => {
     const want = client ? agentLabel(typeof client === 'string' ? client : client.name) : null;
     return want ? (target) => agentLabel(String(target || '').split('@')[0]) === want : () => false;
@@ -134,9 +151,35 @@ export async function startDaemon(opts = {}) {
   const toPages = (origin, msg) => {
     for (const s of sse) if (!origin || s.origin === origin) s.send(msg);
   };
-  const agentsMsg = (tab, origin) => ({ type: 'agents', agents: [...new Set(agentNames(tabs.get(tab)?.project || route(origin)))] });
-  function broadcastAgents() {
-    for (const s of sse) s.send(agentsMsg(s.tab, s.origin));
+  const toTab = (tabId, origin, msg) => {
+    for (const s of sse) if (s.tab === tabId && s.origin === origin) s.send(msg);
+  };
+  const agentsMsg = (tab, origin, projectOverride = undefined) => {
+    const project = projectOverride !== undefined ? projectOverride : (tabs.get(tab)?.project || route(origin));
+    const details = agentDetailsFor(project, tab);
+    return { type: 'agents', agents: [...new Set(details.map((d) => d.agent))], agentDetails: details };
+  };
+  function broadcastAgents(projectFilter = null) {
+    for (const s of sse) {
+      if (projectFilter) {
+        const p = tabs.get(s.tab)?.project || route(s.origin);
+        if (p !== projectFilter) continue;
+      }
+      s.send(agentsMsg(s.tab, s.origin));
+    }
+  }
+  const lastTouchBroadcast = new Map();
+  function touchAgent(conn, action, tabId = null, immediate = false) {
+    if (!conn?.meta || conn.meta.role !== 'mcp') return;
+    conn.meta.lastActiveAt = iso();
+    if (action) conn.meta.lastAction = String(action).slice(0, 60);
+    if (tabId) conn.meta.lastTab = tabId;
+    const t = now();
+    const prev = lastTouchBroadcast.get(conn.meta.id) || 0;
+    if (immediate || t - prev >= 1000) {
+      lastTouchBroadcast.set(conn.meta.id, t);
+      broadcastAgents(conn.meta.project);
+    }
   }
   const sseClient = (res, origin, tab) => ({ origin, tab, send: (msg) => res.write(`data: ${JSON.stringify(msg)}\n\n`), end: () => res.end() });
   // What a waiting hook session has not heard yet: new comments and the human's
@@ -236,7 +279,8 @@ export async function startDaemon(opts = {}) {
       else t.extension = auth.via === 'extension'; // real input and screenshots when the human lets agents drive
       t.seenAt = now();
       tabs.set(id, t);
-      send(res, 200, { ok: true, control: !!t.control, target_agent: t.targetAgent || null, agents: agentNames(t.project) }, cors);
+      const details = agentDetailsFor(t.project, t.id);
+      send(res, 200, { ok: true, control: !!t.control, target_agent: t.targetAgent || null, agents: [...new Set(details.map((d) => d.agent))], agentDetails: details }, cors);
     }],
     // (a screenshot from the extension comes back here: a bigger body than events, for the extension only)
     ['POST', /^\/cmd\/(c_[a-z0-9]+)$/, ({ res, body, origin, cors }, [, id]) => {
@@ -262,7 +306,7 @@ export async function startDaemon(opts = {}) {
       const client = sseClient(res, origin, tab);
       sse.add(client);
       const project = tabs.get(tab)?.project || sessionProject(auth.session) || route(origin);
-      client.send({ type: 'agents', agents: [...new Set(agentNames(project))] });
+      client.send(agentsMsg(tab, origin, project));
       const ping = setInterval(() => res.write(': ping\n\n'), 20000);
       req.on('close', () => { clearInterval(ping); sse.delete(client); });
     }, { ticket: true }],
@@ -460,22 +504,35 @@ export async function startDaemon(opts = {}) {
       if (adopted.events.length) { log(`${proj.name}: adopted ${adopted.events.length} comment(s) from the inbox`); execute(adopted.effects); }
       const role = p.role || 'mcp';
       const wanted = p.agent || `agent@${proj.name}`;
-      conn.meta = { id: newId('a'), project: root, name: proj.name, agent: role === 'mcp' ? uniqueName(agentNames(), wanted) : wanted, client: p.client || null, sessionId: p.sessionId ? String(p.sessionId) : null, since: iso(), role };
+      conn.meta = {
+        id: newId('a'), project: root, name: proj.name,
+        agent: role === 'mcp' ? uniqueName(agentNames(), wanted) : wanted,
+        client: p.client || null, sessionId: p.sessionId ? String(p.sessionId) : null,
+        label: cleanLabel(p.label),
+        branch: typeof p.branch === 'string' && p.branch.trim() ? p.branch.trim().slice(0, 60) : null,
+        subdir: typeof p.subdir === 'string' && p.subdir.trim() ? p.subdir.trim().slice(0, 60) : null,
+        terminal: typeof p.terminal === 'string' && p.terminal.trim() ? p.terminal.trim().slice(0, 60) : null,
+        pid: Number.isInteger(p.pid) ? p.pid : null,
+        since: iso(), lastActiveAt: null, lastAction: null, lastTab: null, role,
+      };
       conn.browser = browserConfig(p.browser ?? cfg.browser);   // the project's browser provider (.broizer.json)
       if (role === 'mcp') {
         agents.add(conn);
-        conn.once('close', () => { agents.delete(conn); broadcastAgents(); });
-        log(`${conn.meta.agent} connected (${root})`);
-        broadcastAgents();
+        conn.once('close', () => { agents.delete(conn); lastTouchBroadcast.delete(conn.meta.id); broadcastAgents(conn.meta.project); });
+        log(`${conn.meta.agent}${conn.meta.label ? ` (${conn.meta.label})` : ''} connected (${root})`);
+        broadcastAgents(conn.meta.project);
       }
       return { project: proj, agent: conn.meta.agent, base: baseUrl, script: `${baseUrl}/t.js`, version: VERSION, open: store.list({ status: 'pending', scope: 'mine', project: root }).length };
     },
     'agent.rename'(p, conn) {
       if (conn.meta && p.agent) {
         conn.meta.agent = uniqueName(agentNames().filter((n) => n !== conn.meta.agent), String(p.agent));
-        broadcastAgents();
       }
-      return { agent: conn.meta?.agent };
+      if (conn.meta && 'label' in p) {
+        conn.meta.label = cleanLabel(p.label);
+      }
+      if (conn.meta) broadcastAgents(conn.meta.project);
+      return { agent: conn.meta?.agent, label: conn.meta?.label || null };
     },
     info: () => ({
       version: VERSION, pid: process.pid, base: baseUrl, socket: sock, home,
@@ -487,6 +544,7 @@ export async function startDaemon(opts = {}) {
       const role = conn.meta?.role;
       const agent = role === 'mcp' ? conn.meta.agent : null;
       const matchTarget = role === 'hook' ? hookMatcher(conn.meta?.client) : null;
+      touchAgent(conn, 'checked comments');
       return { notice: UNTRUSTED_NOTICE, pins: store.list({ status: p.status || 'pending', scope: p.scope || 'mine', project: conn.meta?.project || null, agent, matchTarget, limit: p.limit }) };
     },
     'pins.prune'(p, conn) {
@@ -510,17 +568,63 @@ export async function startDaemon(opts = {}) {
       if (r.removed.length) log(`cleaned ${r.removed.length} comment(s)`);
       return { ok: true, removed: r.removed.length, ids: r.removed };
     },
-    'pins.get'(p) {
+    'pins.get'(p, conn) {
       const it = store.item(p.id, { context: p.context });
       if (!it) throw new Error('no such pin: ' + p.id);
+      touchAgent(conn, `read #${it.pin.number}`);
       return { notice: UNTRUSTED_NOTICE, ...it };
     },
-    'logs.recent': (p, conn) => ({ notice: UNTRUSTED_NOTICE, events: store.recent({ kinds: p.kinds, level: p.level, since: p.since, tab: p.tab, project: p.all ? undefined : conn.meta?.project || null, limit: p.limit || 50 }) }),
+    'logs.recent': (p, conn) => {
+      touchAgent(conn, 'read logs', p.tab || null);
+      return { notice: UNTRUSTED_NOTICE, events: store.recent({ kinds: p.kinds, level: p.level, since: p.since, tab: p.tab, project: p.all ? undefined : conn.meta?.project || null, limit: p.limit || 50 }) };
+    },
     'tabs.list': (p, conn) => {
       const project = conn.meta?.project || null;
       const myId = conn.meta?.id || null;
       const myAgent = conn.meta?.role === 'mcp' ? conn.meta.agent : null;
+      let changedMeta = false;
+      if (myAgent && typeof p.label === 'string') {
+        const nextLabel = cleanLabel(p.label);
+        if ((conn.meta.label || null) !== nextLabel) {
+          conn.meta.label = nextLabel;
+          changedMeta = true;
+        }
+      }
+      let claimedTab = null;
+      if (myAgent && p.claim_tab) {
+        const want = String(p.claim_tab).trim();
+        let target = null;
+        if (want === 'current' || want === 'auto' || p.claim_tab === true) {
+          const candidates = [...tabs.values()].filter((t) => hasSse(t.id) && !t.session && (t.project === project || !t.project));
+          if (candidates.length === 1) target = candidates[0];
+          else if (!candidates.length) throw new Error('no connected browser tab found for this project');
+          else throw new Error(`several tabs are open (${candidates.map((x) => x.id).join(', ')}); pass the specific tab id in claim_tab`);
+        } else {
+          target = tabs.get(want);
+          if (!target || !hasSse(target.id)) throw new Error(`tab ${want} is not connected`);
+          if (target.session) throw new Error(`tab ${want} belongs to Playwright session "${target.session}" and cannot be bound`);
+          if (project && target.project && target.project !== project) throw new Error(`tab ${want} belongs to another project`);
+        }
+        target.targetAgent = myAgent;
+        claimedTab = target.id;
+        changedMeta = true;
+        log(`tab ${target.id} (${target.url}) paired with ${myAgent}${conn.meta.label ? ` (${conn.meta.label})` : ''}`);
+        toTab(target.id, target.origin, { type: 'target', target_agent: myAgent, label: conn.meta.label || null });
+      }
+      if (myAgent && p.release_tab) {
+        const target = tabs.get(String(p.release_tab).trim());
+        if (target && hasSse(target.id) && (!target.targetAgent || target.targetAgent === myAgent)) {
+          target.targetAgent = null;
+          changedMeta = true;
+          log(`tab ${target.id} (${target.url}) unbound by ${myAgent}`);
+          toTab(target.id, target.origin, { type: 'target', target_agent: null });
+        }
+      }
+      touchAgent(conn, claimedTab ? 'paired tab' : 'checked tabs', claimedTab, changedMeta);
       return {
+        ...(myAgent ? { your_agent: myAgent } : {}),
+        ...(conn.meta?.label ? { label: conn.meta.label } : {}),
+        ...(claimedTab ? { claimed_tab: claimedTab } : {}),
         // Human / extension tabs only; Playwright sessions have their own list below.
         tabs: [...tabs.values()]
           .filter((t) => hasSse(t.id) && !t.session && (p.all || ((t.project === project || !t.project) && (!t.targetAgent || !myAgent || t.targetAgent === myAgent))))
@@ -561,10 +665,12 @@ export async function startDaemon(opts = {}) {
         throw new Error(`the human already has this project open via the broizer extension (tab ${picked.tab.id}: ${picked.tab.url || picked.tab.origin}) with "Let agents drive" off; ask them to switch on "Let agents drive this tab" in the extension popup or toolbar instead of spawning Playwright (or pass session: "playwright" if a separate browser is explicitly wanted)`);
       }
       if (picked.kind === 'tab') {
+        touchAgent(conn, p.action || 'drove tab', picked.tab);
         const result = await liveCmd(picked.tab, p.action, p.args || {}, me.agent);
         if (result?.image) return { text: String(result.text || ''), image: String(result.image) }; // a screenshot (extension)
         return { text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) };
       }
+      touchAgent(conn, p.action || 'browser');
       return browsers.act(name, p.action, p.args || {}, { project: me.project || null, agent: me.agent, ownerId: me.id || null, browser: conn.browser });
     },
     // `broizer view`: the human's CLI asks for a session's viewer URL. Not a
@@ -602,6 +708,7 @@ export async function startDaemon(opts = {}) {
     METHODS[method] = (p, conn) => {
       const me = conn.meta || {};
       const r = store.dispatch({ type, id: p.id, agent: p.agent || me.agent, leaseSeconds: p.lease_seconds, project: me.project || null, note: p.note, message: p.message });
+      if (r.ok && r.pin) touchAgent(conn, `${type} #${r.pin.number}`);
       execute(r.effects);
       return { ok: r.ok, error: r.error, pin: r.pin };
     };

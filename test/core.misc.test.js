@@ -9,6 +9,7 @@ import { normalizeArgs, targetOf, check, cleanRef, ACTION_NAMES } from '../src/c
 import { notificationsFor, pushWakeMessage, pinRow, schemaOf, TOOLS } from '../src/core/tools.js';
 import { normalizeBatch, query, contextFor, appendWindow } from '../src/core/telemetry.js';
 import { mirrorFiles } from '../src/core/mirror.js';
+import { cleanLabel, formatSessionTerminal, sortAgentDetails } from '../src/core/agents.js';
 
 test('normalizeOrigin / pageKey', () => {
   for (const [i, o] of [
@@ -443,4 +444,21 @@ test('pushWakeMessage: formats wake messages for new pins, batches, and human re
   assert.match(pushWakeMessage('pin.updated', { pin, event: 'reopen' }), /reply on #4 p_1.*reopened the comment/i);
   assert.equal(pushWakeMessage('pin.updated', { pin, event: 'resolve' }), null);
   assert.equal(pushWakeMessage('page.errors', { events: [] }), null);
+});
+
+test('cleanLabel, formatSessionTerminal, sortAgentDetails: session identity & ranking', () => {
+  assert.equal(cleanLabel('  Loom   Mutator  UI  '), 'Loom Mutator UI');
+  assert.equal(cleanLabel('   '), null);
+  assert.equal(formatSessionTerminal({ env: { TERM_PROGRAM: 'ghostty', HC_TERMINAL_ID: 't29' } }), 'ghostty t29');
+  assert.equal(formatSessionTerminal({ env: { TMUX_PANE: '%55' }, tmux: 'dev:web' }), 'tmux dev:web');
+  assert.equal(formatSessionTerminal({ env: { TERM_PROGRAM: 'iTerm.app' }, tty: '/dev/ttys004' }), 'iterm ttys004');
+  assert.equal(formatSessionTerminal({ env: { ZELLIJ_SESSION_NAME: 'work' } }), 'zellij work');
+
+  const sorted = sortAgentDetails([
+    { agent: 'a#1', since: '2026-12-10T10:00:00Z', lastActiveAt: null, lastTab: null },
+    { agent: 'a#2', since: '2026-12-12T10:00:00Z', lastActiveAt: null, lastTab: null },
+    { agent: 'a#3', since: '2026-12-11T10:00:00Z', lastActiveAt: '2026-12-12T22:00:00Z', lastTab: 't_other' },
+    { agent: 'a#4', since: '2026-12-10T09:00:00Z', lastActiveAt: '2026-12-12T21:00:00Z', lastTab: 't_here' },
+  ], { tabId: 't_here' });
+  assert.deepEqual(sorted.map((x) => x.agent), ['a#4', 'a#3', 'a#2', 'a#1']);
 });

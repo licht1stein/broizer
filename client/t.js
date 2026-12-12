@@ -367,6 +367,7 @@
   var es = null;
   var pins = {}; // id -> pin (this origin)
   var agentsOnline = [];
+  var agentMeta = {}; // agent name -> { agent, label, branch, subdir, terminal, pid, since, lastActiveAt, lastAction, lastTab }
   var control = false;
   var targetAgent = '';
   try { control = sessionStorage.getItem('broizer:control') === '1'; } catch (e) {}
@@ -378,13 +379,20 @@
       session: SESSION || null,
       control: SESSION ? undefined : control,
       target_agent: SESSION ? null : (targetAgent || null)
-    }).then(function (r) { if (r.agents) setAgents(r.agents); }, function () {});
+    }).then(function (r) { if (r.agents) setAgents(r.agents, r.agentDetails); }, function () {});
   }
   function liveOpen() { setConn(true); registerTab(); loadPins(); }
   function liveMsg(msg) {
     if (msg.type === 'pin') upsert(msg.pin, msg.event);
     else if (msg.type === 'pruned') removePins(msg.ids || []);
-    else if (msg.type === 'agents') setAgents(msg.agents || []);
+    else if (msg.type === 'agents') setAgents(msg.agents || [], msg.agentDetails);
+    else if (msg.type === 'target') {
+      if (msg.target_agent && msg.label) {
+        agentMeta[msg.target_agent] = Object.assign({}, agentMeta[msg.target_agent] || { agent: msg.target_agent }, { label: msg.label });
+      }
+      setTargetAgent(msg.target_agent || '', true, { skipRegister: true });
+      toast(msg.target_agent ? ('Paired this tab with ' + (msg.label || displayName(msg.target_agent))) : 'This tab is now open to all agents');
+    }
     else if (msg.type === 'cmd') runCmd(msg);
   }
   function connectLive() {
@@ -482,16 +490,24 @@
     '.presence .av{width:24px;height:24px;font-size:10px;margin-left:-6px;border:2px solid var(--bg);transition:opacity .15s,transform .15s}.presence .av:first-child{margin-left:0}',
     '.presence .av.sel{position:relative;z-index:1;box-shadow:0 0 0 2px var(--accent)}.presence .av.dim{opacity:.28;filter:grayscale(.6)}.presence .av.off{border-style:dashed;opacity:.75}',
     '.presence .more{font-size:11px;font-weight:700;color:var(--muted);margin-left:1px}',
-    '.apick{display:none;flex-direction:column;min-width:220px;max-width:300px;padding:6px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:auto;animation:fade .15s ease}',
+    '.apick{display:none;flex-direction:column;width:296px;max-width:calc(100vw - 24px);padding:6px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:auto;animation:fade .15s ease}',
     '.cl:not(.collapsed) .apick.open{display:flex}',
     '.apick .aph{padding:4px 8px 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}',
-    '.apick button.ap{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:8px;text-align:left;color:var(--fg);transition:background .12s}',
-    '.apick button.ap:hover{background:var(--bg2)}.apick button.ap.on{background:rgba(124,92,255,.12);font-weight:600}',
-    '.apick button.ap .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '.apick button.ap .sub{font-size:11px;color:var(--muted)}',
+    '.apick .aplist{display:flex;flex-direction:column;gap:1px;max-height:260px;overflow-y:auto}',
+    '.apick button.ap{display:flex;align-items:center;gap:9px;width:100%;padding:6px 8px;border-radius:8px;text-align:left;color:var(--fg);transition:background .12s}',
+    '.apick button.ap:hover{background:var(--bg2)}.apick button.ap.on{background:rgba(124,92,255,.12)}',
+    '.apick button.ap .info{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}',
+    '.apick button.ap .row1{display:flex;align-items:baseline;gap:6px;min-width:0}',
+    '.apick button.ap .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}',
+    '.apick button.ap .sub{font-size:11px;color:var(--muted);flex:none}',
+    '.apick button.ap .meta{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.apick button.ap .chk{width:15px;height:15px;color:var(--accent);opacity:0;flex:none}.apick button.ap.on .chk{opacity:1}',
-    '.apick .av{width:22px;height:22px;font-size:10px}',
-    '.apick .allav{width:22px;height:22px;border-radius:50%;background:var(--bg2);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:none}',
+    '.apick .avw{position:relative;flex:none}.apick .avw .live{position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;background:var(--green);border:1.5px solid var(--bg)}',
+    '.apick .av{width:24px;height:24px;font-size:10px}',
+    '.apick .allav{width:24px;height:24px;border-radius:50%;background:var(--bg2);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}',
+    '.apick .apfoot{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}',
+    '.apick button.pair{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 9px;border-radius:8px;text-align:left;background:var(--bg2);color:var(--fg);transition:background .12s}',
+    '.apick button.pair:hover{background:rgba(124,92,255,.16)}.apick button.pair b{font-size:12px;font-weight:600;color:var(--accent)}.apick button.pair span{font-size:11px;color:var(--muted)}',
     '.dot{width:7px;height:7px;border-radius:50%;background:#a1a1aa;margin:0 6px}.dot.live{background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.18)}',
     /* avatars */
     '.av{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#fff;letter-spacing:.02em}',
@@ -613,7 +629,33 @@
     '") 3 25,crosshair!important;user-select:none!important}';
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  function hue(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; }
+  function hue(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul ? Math.imul(h, 16777619) : ((h * 16777619) | 0); }
+    return ((h >>> 0) * 137) % 360;
+  }
+  function displayName(name) {
+    var d = name && agentMeta[name];
+    return (d && d.label) || name || '';
+  }
+  function copyText(str) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(str).catch(function () { fallbackCopy(str); });
+    }
+    fallbackCopy(str);
+    return Promise.resolve();
+  }
+  function fallbackCopy(str) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch (e) {}
+  }
   function avatar(name, human) {
     var a = el('span', 'av');
     if (human) { a.textContent = 'You'.charAt(0); a.style.background = '#3f3f46'; return a; }
@@ -622,7 +664,7 @@
     var parts = raw.split('@')[0].split(/[-_\s.]+/).filter(Boolean);
     a.textContent = numM ? ((parts[0] || 'a').charAt(0) + numM[1]).toUpperCase() : ((parts[0] || 'a').charAt(0) + (parts[1] || '').charAt(0)).toUpperCase();
     a.style.background = 'hsl(' + hue(raw) + ' 62% 52%)';
-    a.title = name;
+    a.title = displayName(raw) !== raw ? (displayName(raw) + ' (' + raw + ')') : raw;
     return a;
   }
   function ago(iso) {
@@ -635,6 +677,23 @@
     setTimeout(function () { t.remove(); }, 2200);
   }
   function setConn(on) { E.dot.classList.toggle('live', on); E.dot.title = on ? 'Connected to broizer' : 'broizer daemon not reachable at ' + base; }
+  function agentSubtitle(d, offline) {
+    if (offline) return 'offline';
+    if (!d) return '';
+    var bits = [];
+    if (d.lastActiveAt) {
+      var act = ago(d.lastActiveAt);
+      if (d.lastTab === tab) bits.push('this tab');
+      bits.push((d.lastAction || 'active') + (act === 'now' ? ' · now' : ' ' + act + ' ago'));
+    } else if (d.since) {
+      var sc = ago(d.since);
+      bits.push('connected ' + (sc === 'now' ? 'just now' : sc + ' ago'));
+    }
+    if (d.branch) bits.push(d.branch);
+    if (d.subdir) bits.push(d.subdir);
+    if (d.terminal) bits.push(d.terminal);
+    return bits.join(' \u00b7 ');
+  }
   function renderPresence() {
     var list = agentsOnline.slice();
     E.presence.textContent = '';
@@ -650,20 +709,30 @@
       E.presence.appendChild(a);
     });
     if (list.length > 4) E.presence.appendChild(el('span', 'more', '+' + (list.length - 4)));
+    var targetDisp = displayName(targetAgent);
     E.presence.title = targetAgent
-      ? 'Talking only to ' + targetAgent + (list.indexOf(targetAgent) < 0 ? ' (offline)' : '') + ' on this tab \u00b7 click to change'
-      : list.length ? list.join(', ') + ' listening \u00b7 click to talk to one agent on this tab' : 'No agent connected';
+      ? 'Talking only to ' + targetDisp + (targetDisp !== targetAgent ? ' (' + targetAgent + ')' : '') + (list.indexOf(targetAgent) < 0 ? ' (offline)' : '') + ' on this tab \u00b7 click to change'
+      : list.length ? list.map(displayName).join(', ') + ' listening \u00b7 click to talk to one agent on this tab' : 'No agent connected';
     if (ui.picker) renderPicker();
   }
   function renderPicker() {
     E.apick.textContent = '';
     E.apick.appendChild(el('div', 'aph', 'Talk to on this tab'));
-    var addRow = function (name, label, sub, avNode, active) {
+    var listBox = el('div', 'aplist');
+    var addRow = function (name, title, sub, meta, avNode, active, recentlyActive) {
       var b = el('button', 'ap' + (active ? ' on' : ''));
       b.type = 'button';
-      b.appendChild(avNode);
-      b.appendChild(el('span', 'nm', label));
-      if (sub) b.appendChild(el('span', 'sub', sub));
+      var avw = el('span', 'avw');
+      avw.appendChild(avNode);
+      if (recentlyActive) avw.appendChild(el('span', 'live'));
+      b.appendChild(avw);
+      var info = el('span', 'info');
+      var r1 = el('span', 'row1');
+      r1.appendChild(el('span', 'nm', title));
+      if (sub) r1.appendChild(el('span', 'sub', sub));
+      info.appendChild(r1);
+      if (meta) info.appendChild(el('span', 'meta', meta));
+      b.appendChild(info);
       var chk = el('span', 'chk');
       chk.innerHTML = ICON.check;
       b.appendChild(chk);
@@ -671,15 +740,41 @@
         ev.stopPropagation();
         setTargetAgent(active && name ? '' : name);
       });
-      E.apick.appendChild(b);
+      listBox.appendChild(b);
     };
-    addRow('', 'All agents', agentsOnline.length ? String(agentsOnline.length) : '', el('span', 'allav', '*'), !targetAgent);
+    addRow('', 'All agents', agentsOnline.length ? String(agentsOnline.length) : '', 'Broadcast comments and control to every agent', el('span', 'allav', '*'), !targetAgent, false);
     var names = agentsOnline.slice();
     if (targetAgent && names.indexOf(targetAgent) < 0) names.unshift(targetAgent);
     names.forEach(function (n) {
       var offline = agentsOnline.indexOf(n) < 0;
-      addRow(n, n, offline ? 'offline' : '', avatar(n), targetAgent === n);
+      var d = agentMeta[n] || null;
+      var title = (d && d.label) || n;
+      var sub = (d && d.label) ? n : (offline ? 'offline' : '');
+      var meta = agentSubtitle(d, offline);
+      var recent = !offline && !!(d && d.lastActiveAt && (Date.now() - Date.parse(d.lastActiveAt)) < 300000);
+      addRow(n, title, sub, meta, avatar(n), targetAgent === n, recent);
     });
+    E.apick.appendChild(listBox);
+    if (!SESSION) {
+      var foot = el('div', 'apfoot');
+      var pair = el('button', 'pair');
+      pair.type = 'button';
+      var pb = el('b', '', 'Not sure which one? Pair from your agent chat');
+      var ps = el('span', '', 'Click to copy a 1-line prompt for this tab (' + tab + ')');
+      pair.appendChild(pb);
+      pair.appendChild(ps);
+      pair.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var prompt = 'Bind broizer to this tab: call broizer tabs with claim_tab: "' + tab + '" and label: "<short task name>"';
+        copyText(prompt).then(function () {
+          pb.textContent = 'Copied! Paste into the agent chat you want';
+          ps.textContent = prompt;
+          toast('Copied pair prompt \u00b7 paste it in your agent chat');
+        });
+      });
+      foot.appendChild(pair);
+      E.apick.appendChild(foot);
+    }
   }
   function togglePicker(on) {
     ui.picker = on === undefined ? !ui.picker : !!on;
@@ -688,7 +783,8 @@
     E.presence.setAttribute('aria-expanded', String(ui.picker));
     if (ui.picker) renderPicker();
   }
-  function setTargetAgent(name, silent) {
+  function setTargetAgent(name, silent, opts) {
+    opts = opts || {};
     targetAgent = name ? String(name) : '';
     try {
       if (targetAgent) sessionStorage.setItem('broizer:target', targetAgent);
@@ -698,12 +794,18 @@
     renderPresence();
     updateCluster();
     if (typeof drive === 'function') drive({});
-    registerTab();
-    if (!silent) toast(targetAgent ? 'Talking only to ' + targetAgent + ' on this tab' : 'Talking to all agents on this tab');
+    if (!opts.skipRegister) registerTab();
+    if (!silent) toast(targetAgent ? 'Talking only to ' + displayName(targetAgent) + ' on this tab' : 'Talking to all agents on this tab');
   }
-  function setAgents(list) {
-    agentsOnline = list;
+  function setAgents(list, details) {
+    agentsOnline = list || [];
+    if (Array.isArray(details)) {
+      var next = {};
+      details.forEach(function (d) { if (d && d.agent) next[d.agent] = d; });
+      agentMeta = next;
+    }
     renderPresence();
+    if (typeof drive === 'function') drive({});
   }
 
   // ------------------------------------------------------- comment mode
@@ -858,7 +960,7 @@
       updateCluster();
       try { localStorage.setItem('broizer:tip', '1'); } catch (e) {}
       updateCluster();
-      var toWho = targetAgent ? ' to ' + targetAgent : (agentsOnline.length > 1 ? ' to ' + agentsOnline.length + ' agents' : agentsOnline.length ? ' to ' + agentsOnline[0] : '');
+      var toWho = targetAgent ? ' to ' + displayName(targetAgent) : (agentsOnline.length > 1 ? ' to ' + agentsOnline.length + ' agents' : agentsOnline.length ? ' to ' + displayName(agentsOnline[0]) : '');
       toast('Sent ' + made.length + ' comment' + (made.length === 1 ? '' : 's') + toWho);
     }, function () {
       ui.sending = false;
@@ -1156,7 +1258,7 @@
     var comp = el('div', 'comp');
     var ta = el('textarea');
     ta.rows = 1;
-    ta.placeholder = draft ? ('Comment for ' + (targetAgent || 'your agent') + ' (Enter to save)') : 'Reply (Enter to post)';
+    ta.placeholder = draft ? ('Comment for ' + (targetAgent ? displayName(targetAgent) : 'your agent') + ' (Enter to save)') : 'Reply (Enter to post)';
     if (draft) ta.value = p.text;
     var post = el('button', 'post');
     post.innerHTML = ICON.send;
@@ -1532,7 +1634,7 @@
     E.msend.textContent = 'Send (' + n + ')';
     E.send.disabled = n === 0;
     E.send.innerHTML = 'Send (' + n + ') <span class="kbd">' + (mac ? '\u2318\u21e7\u21b5' : 'Ctrl+Shift+\u21b5') + '</span>';
-    E.send.title = n ? 'Send all ' + n + ' comment' + (n === 1 ? '' : 's') + ' to ' + (targetAgent || 'your agent') + ' together' : 'Nothing to send yet: press C and click anything';
+    E.send.title = n ? 'Send all ' + n + ' comment' + (n === 1 ? '' : 's') + ' to ' + (targetAgent ? displayName(targetAgent) : 'your agent') + ' together' : 'Nothing to send yet: press C and click anything';
     var word = n === 1 ? '1 unsent comment' : n + ' unsent comments';
     var tip = !tipDone();
     E.db.classList.toggle('show', n > 0 || ui.commenting || ui.confirm || tip);
@@ -1569,7 +1671,7 @@
       E.bd.classList.toggle('on', control);
       registerTab();
       drive({ live: control });
-      toast(control ? (targetAgent ? targetAgent + ' may now drive this tab' : 'Agents may now drive this tab') : 'Agent control off');
+      toast(control ? (targetAgent ? displayName(targetAgent) + ' may now drive this tab' : 'Agents may now drive this tab') : 'Agent control off');
     });
     E.bd.classList.toggle('on', control);
   }
@@ -1616,7 +1718,7 @@
     // (Playwright would wait 15 s for an element covered by the strip).
     E.ui.classList.toggle('acting', !!dstate.action && !dstate.paused);
     var who = dstate.agent || (agentsOnline[0] || 'Agent');
-    E.who.textContent = dstate.paused ? 'Stopped' : SESSION ? who + ' is driving' : (targetAgent ? targetAgent + ' may drive this tab' : 'Agents may drive this tab');
+    E.who.textContent = dstate.paused ? 'Stopped' : SESSION ? displayName(who) + ' is driving' : (targetAgent ? displayName(targetAgent) + ' may drive this tab' : 'Agents may drive this tab');
     E.what.textContent = dstate.paused ? 'the agent will ask before continuing' : dstate.action ? (dstate.label || dstate.action) + '…' : '';
     E.sbtn.textContent = dstate.paused ? 'Resume' : 'Stop';
     E.sbtn.className = 'sbtn' + (dstate.paused ? '' : ' stop');

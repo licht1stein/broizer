@@ -3,7 +3,7 @@
 // not running), registers this project, registers the tools declared in
 // core/tools.js, and turns daemon pushes into MCP notifications (also
 // declared there) so new comments reach the agent without polling.
-import { agentLabel } from './core/agents.js';
+import { agentLabel, cleanLabel, formatSessionTerminal } from './core/agents.js';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -67,9 +67,51 @@ export async function connectDaemon({ autostart = true, timeoutMs = 6000 } = {})
   }
 }
 
+function collectSessionInfo(root) {
+  let branch = null;
+  try {
+    const r = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', timeout: 300, stdio: ['ignore', 'pipe', 'ignore'] });
+    if (r.status === 0) {
+      const b = String(r.stdout || '').trim();
+      if (b && b !== 'HEAD') branch = b.slice(0, 60);
+      else if (b === 'HEAD') {
+        const s = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8', timeout: 300, stdio: ['ignore', 'pipe', 'ignore'] });
+        if (s.status === 0 && s.stdout.trim()) branch = s.stdout.trim().slice(0, 20);
+      }
+    }
+  } catch {}
+  let subdir = null;
+  try {
+    const rel = path.relative(root, process.cwd());
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) subdir = rel.slice(0, 60);
+  } catch {}
+  let tty = '';
+  if (process.platform === 'linux' && process.ppid) {
+    try {
+      const link = fs.readlinkSync(`/proc/${process.ppid}/fd/0`);
+      if (/^\/dev\/(pts\/|tty)/.test(link)) tty = link;
+    } catch {}
+  }
+  let tmux = '';
+  if (process.env.TMUX && process.env.TMUX_PANE) {
+    try {
+      const r = spawnSync('tmux', ['display-message', '-p', '-t', process.env.TMUX_PANE, '#S:#W'], { encoding: 'utf8', timeout: 250, stdio: ['ignore', 'pipe', 'ignore'] });
+      if (r.status === 0) tmux = String(r.stdout || '').trim().slice(0, 48);
+    } catch {}
+  }
+  return {
+    branch,
+    subdir,
+    terminal: formatSessionTerminal({ env: process.env, tty, tmux }),
+    pid: process.ppid || process.pid,
+    label: cleanLabel(process.env.BROIZER_LABEL),
+  };
+}
+
 export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport, stdio = false } = {}) {
   const root = rootOpt || P.projectRoot();
   const cfg = P.projectConfig(root);
+  const sessionInfo = collectSessionInfo(root);
   let daemon = null;
   const subscribed = new Set();
   const announced = new Set(); // pin ids this agent has been told about
@@ -83,6 +125,7 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
         'New comments arrive by themselves as <channel source="broizer" ...> events, as resource updates on broizer://pins/pending, or via hooks; you can also call list_pending or watch. ' +
         'Workflow: claim (returns the full item), fix, then resolve with a one-line note; reply to ask the human something (they see it live). ' +
         'The browser tool prefers the human\'s connected extension tab (check `tabs`; auto-selected when "Let agents drive" is on). If their extension tab is open with control off, ask them to switch on "Let agents drive" rather than spawning a separate Playwright browser. Target elements by text/role/label/selector or by ref; every action returns the settled page. ' +
+        'When multiple agents are connected, you can pass `label` (a short 2-4 word task name) and/or `claim_tab` to `tabs` so the human can identify your session or bind a specific tab exclusively to you. ' +
         UNTRUSTED,
     }
   );
@@ -120,7 +163,7 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
     connecting = (async () => {
       const d = await connectDaemon();
       const sessionId = process.env.CODEX_THREAD_ID || process.env.OPENCODE_SESSION_ID || null;
-      const hello = await d.call('hello', { root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, browser: cfg.browser, agent: agentName(), client: lowLevel.getClientVersion() || null, sessionId });
+      const hello = await d.call('hello', { root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, browser: cfg.browser, agent: agentName(), client: lowLevel.getClientVersion() || null, sessionId, ...sessionInfo });
       d.on('push', (e, data) => onPush(e, data).catch(() => {}));
       // Daemon restarted or crashed: reconnect (restarting it if needed) while the client is here.
       d.on('close', () => { daemon = null; if (!stopping) setTimeout(() => { if (!stopping) ensure().catch(() => {}); }, 1000); });

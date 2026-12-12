@@ -140,9 +140,13 @@ export const TOOLS = [
   },
   {
     name: 'tabs',
-    description: 'Open tabs: the human\'s real browser tabs via the broizer extension (control: drivable) and any Playwright sessions. Check before launching Playwright.',
-    input: (zz) => ({ all: zz.boolean().optional() }),
-    readOnly: true,
+    description: 'Open tabs: the human\'s real browser tabs via the broizer extension (control: drivable) and any Playwright sessions. Check before launching Playwright. Pass `label` (2-4 word task name) to identify your session in the browser toolbar, or `claim_tab` (tab id or "current") to bind a browser tab exclusively to this agent.',
+    input: (zz) => ({
+      all: zz.boolean().optional(),
+      label: zz.string().max(48).optional().describe('Short task label shown for your session in the browser toolbar (e.g. "Loom Mutator UI")'),
+      claim_tab: zz.string().optional().describe('Tab id (or "current" when one tab is open) to bind exclusively to this agent'),
+      release_tab: zz.string().optional().describe('Tab id to unbind from this agent'),
+    }),
     method: 'tabs.list',
     format: (r) => json(r),
   },

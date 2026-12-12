@@ -418,6 +418,22 @@ test('per-tab target_agent: with three connected agents, comments and tab contro
   await post(d.base, '/tabs/t_only2', { url: 'http://localhost:3000/', control: true, target_agent: null }, ext(shop));
   assert.deepEqual((await a1.call('tabs.list', {})).tabs.map((x) => x.id), ['t_only2']);
   assert.deepEqual((await a3.call('tabs.list', {})).tabs.map((x) => x.id), ['t_only2']);
+
+  // 6. Agent-side pairing: #3 calls tabs({ claim_tab, label }), pushing live `target` + labeled `agentDetails` to the tab.
+  const pairRes = await a3.call('tabs.list', { claim_tab: 't_only2', label: 'Loom Mutator UI' });
+  assert.equal(pairRes.claimed_tab, 't_only2');
+  assert.equal(pairRes.your_agent, 'antigravity@shop#3');
+  assert.equal(pairRes.label, 'Loom Mutator UI');
+  const targetMsg = await until(() => h.got.find((m) => m.tab === 't_only2' && m.msg.type === 'target' && m.msg.target_agent === 'antigravity@shop#3'));
+  assert.equal(targetMsg.msg.label, 'Loom Mutator UI');
+  const detailsMsg = await until(() => h.got.find((m) => m.tab === 't_only2' && m.msg.type === 'agents' && m.msg.agentDetails?.[0]?.label === 'Loom Mutator UI'));
+  assert.equal(detailsMsg.msg.agentDetails[0].agent, 'antigravity@shop#3');
+  assert.equal(detailsMsg.msg.agentDetails[0].lastTab, 't_only2');
+  // Now only #3 sees the tab; releasing it pushes target_agent: null.
+  assert.deepEqual((await a1.call('tabs.list', {})).tabs, []);
+  await a3.call('tabs.list', { release_tab: 't_only2' });
+  await until(() => h.got.find((m) => m.tab === 't_only2' && m.msg.type === 'target' && m.msg.target_agent === null));
+  assert.deepEqual((await a1.call('tabs.list', {})).tabs.map((x) => x.id), ['t_only2']);
 });
 
 test('HTTP: a /live stream that names another origin\'s tab gets none of its commands', async (t) => {

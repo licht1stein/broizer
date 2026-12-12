@@ -392,7 +392,10 @@ async function cmdStatus() {
   row('agents', tilde(i.socket));
   row('comments', `${i.open_pins} open${i.resolved_pins ? `, ${dim(i.resolved_pins + ' resolved')}` : ''}${i.inbox ? `, ${yellow(i.inbox + ' in the inbox')}` : ''}`);
   say('');
-  for (const a of i.agents) row(green('●') + ' agent', `${bold(a.agent)} ${dim(tilde(a.project))}`);
+  for (const a of i.agents) {
+    const bits = [a.label && violet(`"${a.label}"`), a.branch, a.terminal, a.pid && `pid ${a.pid}`].filter(Boolean);
+    row(green('●') + ' agent', `${bold(a.agent)}${bits.length ? '  ' + dim(bits.join(' · ')) : ''}  ${dim(tilde(a.project))}`);
+  }
   for (const t of i.tabs) row((t.control ? yellow('◉') : '○') + ' tab', `${t.title || t.url} ${dim(t.id)}${t.control ? yellow('  agents may drive') : ''}${t.target_agent ? violet(`  only ${t.target_agent}`) : ''}`);
   for (const s of i.sessions) row(violet('▶') + ' browser', `${bold(s.name)} ${dim(s.headless ? 'headless' : 'headed')} ${s.paused ? yellow('stopped by human') : ''} ${dim(s.tabs.map((t) => t.url).join(', '))}${s.view ? dim(`  watch: ${s.view}`) : ''}${s.live_view ? `\n      ${dim('live view:')} ${s.live_view}` : ''}`);
   if (!i.agents.length && !i.tabs.length && !i.sessions.length) say(`  ${dim('No agents or tabs connected yet.')}`);

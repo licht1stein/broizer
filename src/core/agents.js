@@ -204,3 +204,49 @@ export function pickOpencodeSession(sessions = [], root = '') {
   if (sub.length) return sub.sort((a, b) => score(b) - score(a))[0];
   return null;
 }
+
+export function cleanLabel(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/\s+/g, ' ').trim().slice(0, 48);
+  return s || null;
+}
+
+// Build a short, human-recognizable terminal/pane hint from standard env vars
+// and optional tmux/tty probes. Pure: callers supply env, tty, tmux.
+export function formatSessionTerminal({ env = {}, tty = '', tmux = '' } = {}) {
+  const shortTty = String(tty || '').replace(/^\/dev\//, '').trim();
+  if (tmux && String(tmux).trim()) return `tmux ${String(tmux).trim()}`;
+  if (env.TMUX_PANE) return `tmux ${String(env.TMUX_PANE).trim()}`;
+  if (env.ZELLIJ_SESSION_NAME) return `zellij ${String(env.ZELLIJ_SESSION_NAME).trim()}`;
+  const prog = String(env.TERM_PROGRAM || '').replace(/\.app$/i, '').trim().toLowerCase();
+  const pane = String(env.HC_TERMINAL_ID || '').trim();
+  if (prog && pane) return `${prog} ${pane}`;
+  if (pane) return pane;
+  if (env.KITTY_WINDOW_ID) return `kitty #${String(env.KITTY_WINDOW_ID).trim()}`;
+  if (env.WEZTERM_PANE) return `wezterm #${String(env.WEZTERM_PANE).trim()}`;
+  if (prog && shortTty) return `${prog} ${shortTty}`;
+  if (prog) return prog;
+  return shortTty || null;
+}
+
+// Sort connected agents for a browser tab's picker: the tab's pinned target
+// first, then agents that recently touched this tab, then most recently active,
+// then newest connected.
+export function sortAgentDetails(list = [], { tabId = null, targetAgent = null } = {}) {
+  const ts = (iso) => (iso ? Date.parse(iso) || 0 : 0);
+  return [...list].sort((a, b) => {
+    const aTarget = targetAgent && a.agent === targetAgent ? 1 : 0;
+    const bTarget = targetAgent && b.agent === targetAgent ? 1 : 0;
+    if (aTarget !== bTarget) return bTarget - aTarget;
+    const aHere = tabId && a.lastTab === tabId ? 1 : 0;
+    const bHere = tabId && b.lastTab === tabId ? 1 : 0;
+    if (aHere !== bHere) return bHere - aHere;
+    const aAct = ts(a.lastActiveAt);
+    const bAct = ts(b.lastActiveAt);
+    if (aAct !== bAct) return bAct - aAct;
+    const aSince = ts(a.since);
+    const bSince = ts(b.since);
+    if (aSince !== bSince) return bSince - aSince;
+    return String(a.agent || '').localeCompare(String(b.agent || ''));
+  });
+}
