@@ -490,10 +490,10 @@
     '.presence .av{width:24px;height:24px;font-size:10px;margin-left:-6px;border:2px solid var(--bg);transition:opacity .15s,transform .15s}.presence .av:first-child{margin-left:0}',
     '.presence .av.sel{position:relative;z-index:1;box-shadow:0 0 0 2px var(--accent)}.presence .av.dim{opacity:.28;filter:grayscale(.6)}.presence .av.off{border-style:dashed;opacity:.75}',
     '.presence .more{font-size:11px;font-weight:700;color:var(--muted);margin-left:1px}',
-    '.apick{display:none;flex-direction:column;width:296px;max-width:calc(100vw - 24px);padding:6px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:auto;animation:fade .15s ease}',
+    '.apick{display:none;flex-direction:column;width:336px;max-width:calc(100vw - 24px);padding:6px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);pointer-events:auto;animation:fade .15s ease}',
     '.cl:not(.collapsed) .apick.open{display:flex}',
     '.apick .aph{padding:4px 8px 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}',
-    '.apick .aplist{display:flex;flex-direction:column;gap:1px;max-height:260px;overflow-y:auto}',
+    '.apick .aplist{display:flex;flex-direction:column;gap:1px;max-height:280px;overflow-y:auto;scrollbar-width:thin}',
     '.apick button.ap{display:flex;align-items:center;gap:9px;width:100%;padding:6px 8px;border-radius:8px;text-align:left;color:var(--fg);transition:background .12s}',
     '.apick button.ap:hover{background:var(--bg2)}.apick button.ap.on{background:rgba(124,92,255,.12)}',
     '.apick button.ap .info{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}',
@@ -636,7 +636,12 @@
   }
   function displayName(name) {
     var d = name && agentMeta[name];
-    return (d && d.label) || name || '';
+    return (d && (d.label || d.title)) || name || '';
+  }
+  function shortHandle(name) {
+    var raw = String(name || '');
+    var m = /(#\d+)$/.exec(raw);
+    return m ? m[1] : raw.split('@')[0];
   }
   function copyText(str) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -684,7 +689,10 @@
     if (d.lastActiveAt) {
       var act = ago(d.lastActiveAt);
       if (d.lastTab === tab) bits.push('this tab');
-      bits.push((d.lastAction || 'active') + (act === 'now' ? ' · now' : ' ' + act + ' ago'));
+      bits.push((d.lastAction || 'active') + (act === 'now' ? ' \u00b7 now' : ' ' + act + ' ago'));
+    } else if (d.lastUserInputAt) {
+      var ch = ago(d.lastUserInputAt);
+      bits.push('chatted ' + (ch === 'now' ? 'just now' : ch + ' ago'));
     } else if (d.since) {
       var sc = ago(d.since);
       bits.push('connected ' + (sc === 'now' ? 'just now' : sc + ' ago'));
@@ -748,11 +756,17 @@
     names.forEach(function (n) {
       var offline = agentsOnline.indexOf(n) < 0;
       var d = agentMeta[n] || null;
-      var title = (d && d.label) || n;
-      var sub = (d && d.label) ? n : (offline ? 'offline' : '');
+      var heading = d && (d.label || d.title);
+      var title = heading || n;
+      var sub = heading ? shortHandle(n) : (offline ? 'offline' : '');
       var meta = agentSubtitle(d, offline);
-      var recent = !offline && !!(d && d.lastActiveAt && (Date.now() - Date.parse(d.lastActiveAt)) < 300000);
+      var lastTs = Math.max(d && d.lastActiveAt ? Date.parse(d.lastActiveAt) || 0 : 0, d && d.lastUserInputAt ? Date.parse(d.lastUserInputAt) || 0 : 0);
+      var recent = !offline && lastTs > 0 && (Date.now() - lastTs) < 300000;
       addRow(n, title, sub, meta, avatar(n), targetAgent === n, recent);
+      var rowBtn = listBox.lastChild;
+      if (rowBtn && (heading || (d && d.preview))) {
+        rowBtn.title = [heading, d && d.preview, n].filter(Boolean).join(' \u00b7 ');
+      }
     });
     E.apick.appendChild(listBox);
     if (!SESSION) {
@@ -781,7 +795,7 @@
     if (ui.picker && !agentsOnline.length && !targetAgent) ui.picker = false;
     E.apick.classList.toggle('open', ui.picker);
     E.presence.setAttribute('aria-expanded', String(ui.picker));
-    if (ui.picker) renderPicker();
+    if (ui.picker) { renderPicker(); registerTab(); }
   }
   function setTargetAgent(name, silent, opts) {
     opts = opts || {};

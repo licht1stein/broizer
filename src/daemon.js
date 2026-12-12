@@ -21,7 +21,8 @@ import { isAlarming } from './core/telemetry.js';
 import { cwdForPort, cachedCwdForPort } from './sys/ports.js';
 import { installedAgents as defaultInstalledAgents, launchAgent as defaultLaunchAgent, inspectGlobalMcp as defaultInspectMcp, setupGlobalMcp as defaultSetupMcp } from './sys/launch.js';
 import { wakeClient as defaultWakeClient } from './sys/wake.js';
-import { agentLabel, launchPrompt, cleanLabel, sortAgentDetails } from './core/agents.js';
+import { resolveAgentSummary as defaultResolveSummary } from './sys/sessions.js';
+import { agentLabel, launchPrompt, cleanLabel, cleanSummary, sortAgentDetails } from './core/agents.js';
 import { pushWakeMessage } from './core/tools.js';
 import { Browsers } from './browser/session.js';
 import { Views } from './browser/cast.js';
@@ -86,6 +87,7 @@ export async function startDaemon(opts = {}) {
   const doInspectMcp = opts.inspectMcp || ((a) => defaultInspectMcp({ installed: a }));
   const doSetupMcp = opts.setupMcp || ((a) => defaultSetupMcp({ installed: a }));
   const doWakeClient = opts.wakeClient || defaultWakeClient;
+  const doResolveSummary = opts.resolveSummary || defaultResolveSummary;
   const agents = new Set(); // agent connections (role mcp)
   const tabs = new Map(); // tab id -> { id, origin, url, title, project, control, session }
   const sse = new Set(); // { origin, tab, send(msg), end() }: a page's /live stream, or a tab watched through the extension's hub
@@ -112,23 +114,47 @@ export async function startDaemon(opts = {}) {
 
   // ------------------------------------------------- effects (pushes)
   const agentNames = (project) => [...agents].filter((c) => c.meta && (!project || c.meta.project === project)).map((c) => c.meta.agent);
-  const agentDetailsFor = (project, tabId = null) => sortAgentDetails(
-    [...agents]
-      .filter((c) => c.meta && (!project || c.meta.project === project))
-      .map((c) => ({
-        agent: c.meta.agent,
-        label: c.meta.label || null,
-        branch: c.meta.branch || null,
-        subdir: c.meta.subdir || null,
-        terminal: c.meta.terminal || null,
-        pid: c.meta.pid || null,
-        since: c.meta.since || null,
-        lastActiveAt: c.meta.lastActiveAt || null,
-        lastAction: c.meta.lastAction || null,
-        lastTab: c.meta.lastTab || null,
-      })),
-    { tabId, targetAgent: (tabId && tabs.get(tabId)?.targetAgent) || null }
-  );
+  function refreshSummaries(project = null) {
+    const t = now();
+    for (const c of agents) {
+      const m = c.meta;
+      if (!m || (project && m.project !== project)) continue;
+      if (!m.pid && !m.sessionId && !m.conversationId) continue;
+      if (t - (m.summaryAtMs || 0) < 5000) continue;
+      m.summaryAtMs = t;
+      try {
+        const s = doResolveSummary({ client: m.client || String(m.agent || '').split('@')[0], pid: m.pid, sessionId: m.conversationId || m.sessionId, root: m.project });
+        if (!s) continue;
+        if (s.conversationId) m.conversationId = s.conversationId;
+        if (s.title) m.title = cleanSummary(s.title, 64);
+        if (s.preview) m.preview = cleanSummary(s.preview, 80);
+        if (s.lastUserInputAt) m.lastUserInputAt = s.lastUserInputAt;
+      } catch {}
+    }
+  }
+  const agentDetailsFor = (project, tabId = null) => {
+    refreshSummaries(project);
+    return sortAgentDetails(
+      [...agents]
+        .filter((c) => c.meta && (!project || c.meta.project === project))
+        .map((c) => ({
+          agent: c.meta.agent,
+          label: c.meta.label || null,
+          title: c.meta.title || null,
+          preview: c.meta.preview || null,
+          branch: c.meta.branch || null,
+          subdir: c.meta.subdir || null,
+          terminal: c.meta.terminal || null,
+          pid: c.meta.pid || null,
+          since: c.meta.since || null,
+          lastActiveAt: c.meta.lastActiveAt || null,
+          lastUserInputAt: c.meta.lastUserInputAt || null,
+          lastAction: c.meta.lastAction || null,
+          lastTab: c.meta.lastTab || null,
+        })),
+      { tabId, targetAgent: (tabId && tabs.get(tabId)?.targetAgent) || null }
+    );
+  };
   const hookMatcher = (client) => {
     const want = client ? agentLabel(typeof client === 'string' ? client : client.name) : null;
     return want ? (target) => agentLabel(String(target || '').split('@')[0]) === want : () => false;
@@ -508,12 +534,17 @@ export async function startDaemon(opts = {}) {
         id: newId('a'), project: root, name: proj.name,
         agent: role === 'mcp' ? uniqueName(agentNames(), wanted) : wanted,
         client: p.client || null, sessionId: p.sessionId ? String(p.sessionId) : null,
+        conversationId: p.sessionId ? String(p.sessionId) : null,
         label: cleanLabel(p.label),
+        title: cleanSummary(p.title, 64),
+        preview: cleanSummary(p.preview, 80),
+        lastUserInputAt: typeof p.lastUserInputAt === 'string' && p.lastUserInputAt ? p.lastUserInputAt : null,
         branch: typeof p.branch === 'string' && p.branch.trim() ? p.branch.trim().slice(0, 60) : null,
         subdir: typeof p.subdir === 'string' && p.subdir.trim() ? p.subdir.trim().slice(0, 60) : null,
         terminal: typeof p.terminal === 'string' && p.terminal.trim() ? p.terminal.trim().slice(0, 60) : null,
         pid: Number.isInteger(p.pid) ? p.pid : null,
-        since: iso(), lastActiveAt: null, lastAction: null, lastTab: null, role,
+        since: iso(), connectedAtMs: now(), summaryAtMs: p.title ? now() : 0,
+        lastActiveAt: null, lastAction: null, lastTab: null, role,
       };
       conn.browser = browserConfig(p.browser ?? cfg.browser);   // the project's browser provider (.broizer.json)
       if (role === 'mcp') {
@@ -534,17 +565,20 @@ export async function startDaemon(opts = {}) {
       if (conn.meta) broadcastAgents(conn.meta.project);
       return { agent: conn.meta?.agent, label: conn.meta?.label || null };
     },
-    info: () => ({
-      version: VERSION, pid: process.pid, base: baseUrl, socket: sock, home,
-      projects, agents: [...agents].map((c) => c.meta),
-      tabs: [...tabs.values()].filter((t) => hasSse(t.id) && !t.session).map(({ id, url, title, project, control, session, targetAgent }) => ({ id, url, title, project, control: !!control, session, ...(targetAgent ? { target_agent: targetAgent } : {}) })),
-      sessions: browsers.list(), open_pins: store.list({ status: 'open', limit: 1000 }).length, resolved_pins: store.list({ status: 'resolved', limit: 1000 }).length, inbox: store.list({ status: 'pending', scope: 'inbox', limit: 1000 }).length,
-    }),
+    info: () => {
+      refreshSummaries();
+      return {
+        version: VERSION, pid: process.pid, base: baseUrl, socket: sock, home,
+        projects, agents: [...agents].map((c) => c.meta),
+        tabs: [...tabs.values()].filter((t) => hasSse(t.id) && !t.session).map(({ id, url, title, project, control, session, targetAgent }) => ({ id, url, title, project, control: !!control, session, ...(targetAgent ? { target_agent: targetAgent } : {}) })),
+        sessions: browsers.list(), open_pins: store.list({ status: 'open', limit: 1000 }).length, resolved_pins: store.list({ status: 'resolved', limit: 1000 }).length, inbox: store.list({ status: 'pending', scope: 'inbox', limit: 1000 }).length,
+      };
+    },
     'pins.list': (p, conn) => {
       const role = conn.meta?.role;
       const agent = role === 'mcp' ? conn.meta.agent : null;
       const matchTarget = role === 'hook' ? hookMatcher(conn.meta?.client) : null;
-      touchAgent(conn, 'checked comments');
+      if (!p.silent && conn.meta && now() - (conn.meta.connectedAtMs || 0) >= 3000) touchAgent(conn, 'checked comments');
       return { notice: UNTRUSTED_NOTICE, pins: store.list({ status: p.status || 'pending', scope: p.scope || 'mine', project: conn.meta?.project || null, agent, matchTarget, limit: p.limit }) };
     },
     'pins.prune'(p, conn) {

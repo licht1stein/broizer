@@ -205,10 +205,145 @@ export function pickOpencodeSession(sessions = [], root = '') {
   return null;
 }
 
-export function cleanLabel(v) {
+export function cleanLabel(v, max = 48) {
   if (typeof v !== 'string') return null;
-  const s = v.replace(/\s+/g, ' ').trim().slice(0, 48);
+  const s = v.replace(/\s+/g, ' ').trim().slice(0, max);
   return s || null;
+}
+
+export function cleanSummary(v, max = 64) {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/^[\s#>*`"-]+/, '').replace(/["`\s]+$/, '').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  return s.length > max ? s.slice(0, max - 1).trim() + '\u2026' : s;
+}
+
+// Identify an agent's active session/conversation file from the parent
+// process's open file descriptors. Pure: caller supplies the list of paths.
+export function extractSessionFromFds(paths = []) {
+  for (const raw of paths) {
+    const p = String(raw || '').replace(/\\/g, '/');
+    let m = /\/(?:presence|conversations)\/([0-9a-f-]{36})\.(?:lock|db)$/i.exec(p);
+    if (m) return { kind: 'antigravity', id: m[1] };
+    m = /\/\.claude\/projects\/[^/]+\/([0-9a-f-]{36})\.jsonl$/i.exec(p);
+    if (m) return { kind: 'claude', id: m[1], file: raw };
+    m = /\/\.codex\/sessions\/.+\/([^/]+)\.jsonl$/i.exec(p);
+    if (m) return { kind: 'codex', id: m[1], file: raw };
+    m = /\/\.pi\/agent\/sessions\/[^/]+\/([^/]+)\.jsonl$/i.exec(p);
+    if (m) return { kind: 'pi', id: m[1], file: raw };
+  }
+  return null;
+}
+
+const textFromContent = (content) => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  for (const part of content) {
+    if (part && (part.type === 'text' || part.type === 'input_text') && typeof part.text === 'string' && part.text.trim()) {
+      return part.text;
+    }
+  }
+  return '';
+};
+
+const isBoilerplatePrompt = (s) => {
+  const t = String(s || '').trim();
+  if (!t) return true;
+  return /^(?:#\s*AGENTS\.md|<INSTRUCTIONS>|<environment_context>|<local-command|<command-name>|<system-reminder>)/i.test(t);
+};
+
+// Parse Claude Code's session JSONL for a custom title, summary, or first user prompt.
+export function parseClaudeSessionTitle(jsonl = '') {
+  let title = null;
+  let firstUser = null;
+  let lastUserAt = null;
+  for (const line of String(jsonl || '').split('\n')) {
+    if (!line.trim()) continue;
+    let j;
+    try { j = JSON.parse(line); } catch { continue; }
+    if (j.type === 'custom-title' && j.customTitle) title = cleanSummary(j.customTitle, 64);
+    else if (j.type === 'summary' && j.summary && !title) title = cleanSummary(j.summary, 64);
+    else if (j.type === 'user' && j.message) {
+      const txt = textFromContent(j.message.content ?? j.message);
+      if (!isBoilerplatePrompt(txt)) {
+        if (!firstUser) firstUser = cleanSummary(txt, 64);
+        if (j.timestamp) lastUserAt = j.timestamp;
+      }
+    }
+  }
+  return { title: title || firstUser || null, lastUserInputAt: lastUserAt };
+}
+
+// Parse Codex's rollout JSONL for the first user message.
+export function parseCodexSessionTitle(jsonl = '') {
+  let title = null;
+  let lastUserAt = null;
+  for (const line of String(jsonl || '').split('\n')) {
+    if (!line.trim()) continue;
+    let j;
+    try { j = JSON.parse(line); } catch { continue; }
+    if (j.type === 'event_msg' && j.payload?.type === 'user_message' && j.payload?.message) {
+      if (!isBoilerplatePrompt(j.payload.message)) {
+        if (!title) title = cleanSummary(j.payload.message, 64);
+        if (j.timestamp) lastUserAt = j.timestamp;
+      }
+    } else if (j.type === 'response_item' && j.payload?.role === 'user') {
+      const txt = textFromContent(j.payload.content);
+      if (!isBoilerplatePrompt(txt)) {
+        if (!title) title = cleanSummary(txt, 64);
+        if (j.timestamp) lastUserAt = j.timestamp;
+      }
+    }
+  }
+  return { title, lastUserInputAt: lastUserAt };
+}
+
+// Parse pi's session JSONL for a session_info name or first user message.
+export function parsePiSessionTitle(jsonl = '') {
+  let title = null;
+  let firstUser = null;
+  let lastUserAt = null;
+  for (const line of String(jsonl || '').split('\n')) {
+    if (!line.trim()) continue;
+    let j;
+    try { j = JSON.parse(line); } catch { continue; }
+    if (j.type === 'session_info' && j.name) title = cleanSummary(j.name, 64);
+    else if (j.type === 'message' && j.message?.role === 'user') {
+      const txt = textFromContent(j.message.content);
+      if (!isBoilerplatePrompt(txt)) {
+        if (!firstUser) firstUser = cleanSummary(txt, 64);
+        if (j.timestamp) lastUserAt = j.timestamp;
+      }
+    }
+  }
+  return { title: title || firstUser || null, lastUserInputAt: lastUserAt };
+}
+
+// Fallback for Antigravity if sqlite3 is unavailable: read history.jsonl entries for a conversationId.
+export function parseAntigravityHistory(jsonl = '', conversationId = '') {
+  if (!conversationId) return { title: null, preview: null, lastUserInputAt: null };
+  let first = null;
+  let last = null;
+  let lastTs = null;
+  for (const line of String(jsonl || '').split('\n')) {
+    if (!line.includes(conversationId)) continue;
+    let j;
+    try { j = JSON.parse(line); } catch { continue; }
+    if (j.conversationId !== conversationId) continue;
+    const msg = cleanSummary(j.display || '', 64);
+    if (msg) {
+      if (!first) first = msg;
+      last = msg;
+    }
+    if (typeof j.timestamp === 'number' && Number.isFinite(j.timestamp)) {
+      if (!lastTs || j.timestamp > lastTs) lastTs = j.timestamp;
+    }
+  }
+  return {
+    title: first || last || null,
+    preview: last && last !== first ? last : null,
+    lastUserInputAt: lastTs ? new Date(lastTs).toISOString() : null,
+  };
 }
 
 // Build a short, human-recognizable terminal/pane hint from standard env vars
@@ -230,10 +365,11 @@ export function formatSessionTerminal({ env = {}, tty = '', tmux = '' } = {}) {
 }
 
 // Sort connected agents for a browser tab's picker: the tab's pinned target
-// first, then agents that recently touched this tab, then most recently active,
-// then newest connected.
+// first, then agents that recently touched this tab, then most recently active
+// (in broizer OR in their own chat), then newest connected.
 export function sortAgentDetails(list = [], { tabId = null, targetAgent = null } = {}) {
   const ts = (iso) => (iso ? Date.parse(iso) || 0 : 0);
+  const recency = (x) => Math.max(ts(x.lastActiveAt), ts(x.lastUserInputAt));
   return [...list].sort((a, b) => {
     const aTarget = targetAgent && a.agent === targetAgent ? 1 : 0;
     const bTarget = targetAgent && b.agent === targetAgent ? 1 : 0;
@@ -241,9 +377,9 @@ export function sortAgentDetails(list = [], { tabId = null, targetAgent = null }
     const aHere = tabId && a.lastTab === tabId ? 1 : 0;
     const bHere = tabId && b.lastTab === tabId ? 1 : 0;
     if (aHere !== bHere) return bHere - aHere;
-    const aAct = ts(a.lastActiveAt);
-    const bAct = ts(b.lastActiveAt);
-    if (aAct !== bAct) return bAct - aAct;
+    const aRec = recency(a);
+    const bRec = recency(b);
+    if (aRec !== bRec) return bRec - aRec;
     const aSince = ts(a.since);
     const bSince = ts(b.since);
     if (aSince !== bSince) return bSince - aSince;

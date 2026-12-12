@@ -393,7 +393,8 @@ async function cmdStatus() {
   row('comments', `${i.open_pins} open${i.resolved_pins ? `, ${dim(i.resolved_pins + ' resolved')}` : ''}${i.inbox ? `, ${yellow(i.inbox + ' in the inbox')}` : ''}`);
   say('');
   for (const a of i.agents) {
-    const bits = [a.label && violet(`"${a.label}"`), a.branch, a.terminal, a.pid && `pid ${a.pid}`].filter(Boolean);
+    const heading = a.label || a.title;
+    const bits = [heading && violet(`"${heading}"`), a.branch, a.terminal, a.pid && `pid ${a.pid}`].filter(Boolean);
     row(green('●') + ' agent', `${bold(a.agent)}${bits.length ? '  ' + dim(bits.join(' · ')) : ''}  ${dim(tilde(a.project))}`);
   }
   for (const t of i.tabs) row((t.control ? yellow('◉') : '○') + ' tab', `${t.title || t.url} ${dim(t.id)}${t.control ? yellow('  agents may drive') : ''}${t.target_agent ? violet(`  only ${t.target_agent}`) : ''}`);

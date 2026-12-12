@@ -436,6 +436,40 @@ test('per-tab target_agent: with three connected agents, comments and tab contro
   assert.deepEqual((await a1.call('tabs.list', {})).tabs.map((x) => x.id), ['t_only2']);
 });
 
+test('daemon resolves live chat titles for connected agents and ignores silent reconnect pins.list', async (t) => {
+  const summaries = {
+    101: { conversationId: 'c1', title: 'Old Clojure Tests', lastUserInputAt: '2026-12-10T14:00:00.000Z' },
+    202: { conversationId: 'c2', title: 'Browser Embedding Models', lastUserInputAt: '2026-12-12T23:05:00.000Z' },
+  };
+  const d = await daemon({ resolveSummary: ({ pid }) => summaries[pid] || null });
+  t.after(() => d.close());
+  const root = tmpDir('tt-titles');
+  const a1 = await connectUnix(d.socket);
+  const a2 = await connectUnix(d.socket);
+  t.after(() => { a1.close(); a2.close(); });
+  await a1.call('hello', { root, name: 'shop', agent: 'antigravity@shop', origins: ['http://localhost:3000'], pid: 101 });
+  await a2.call('hello', { root, name: 'shop', agent: 'antigravity@shop', origins: ['http://localhost:3000'], pid: 202 });
+  // Silent startup/reconnect pins.list must NOT mark either agent as active.
+  await a1.call('pins.list', { status: 'pending', silent: true });
+  await a2.call('pins.list', { status: 'pending', silent: true });
+
+  const h = hub(d);
+  t.after(() => h.req.destroy());
+  await until(() => h.id());
+  const shop = { [PAGE_HEADER]: 'http://localhost:3000' };
+  await post(d.base, '/ext/watch', { hub: h.id(), tab: 't_tit1' }, ext(shop));
+  const reg = await post(d.base, '/tabs/t_tit1', { url: 'http://localhost:3000/', control: true }, ext(shop));
+  assert.equal(reg.status, 200);
+  assert.equal(reg.body.agentDetails.length, 2);
+  // Most recently chatted-in conversation (#2) ranks first, with its real title and null lastActiveAt.
+  assert.equal(reg.body.agentDetails[0].agent, 'antigravity@shop#2');
+  assert.equal(reg.body.agentDetails[0].title, 'Browser Embedding Models');
+  assert.equal(reg.body.agentDetails[0].lastActiveAt, null);
+  assert.equal(reg.body.agentDetails[1].agent, 'antigravity@shop');
+  assert.equal(reg.body.agentDetails[1].title, 'Old Clojure Tests');
+  assert.equal(reg.body.agentDetails[1].lastActiveAt, null);
+});
+
 test('HTTP: a /live stream that names another origin\'s tab gets none of its commands', async (t) => {
   const d = await daemon();
   t.after(() => d.close());

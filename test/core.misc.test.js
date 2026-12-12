@@ -9,7 +9,7 @@ import { normalizeArgs, targetOf, check, cleanRef, ACTION_NAMES } from '../src/c
 import { notificationsFor, pushWakeMessage, pinRow, schemaOf, TOOLS } from '../src/core/tools.js';
 import { normalizeBatch, query, contextFor, appendWindow } from '../src/core/telemetry.js';
 import { mirrorFiles } from '../src/core/mirror.js';
-import { cleanLabel, formatSessionTerminal, sortAgentDetails } from '../src/core/agents.js';
+import { cleanLabel, cleanSummary, extractSessionFromFds, parseClaudeSessionTitle, parseCodexSessionTitle, parsePiSessionTitle, parseAntigravityHistory, formatSessionTerminal, sortAgentDetails } from '../src/core/agents.js';
 
 test('normalizeOrigin / pageKey', () => {
   for (const [i, o] of [
@@ -455,10 +455,45 @@ test('cleanLabel, formatSessionTerminal, sortAgentDetails: session identity & ra
   assert.equal(formatSessionTerminal({ env: { ZELLIJ_SESSION_NAME: 'work' } }), 'zellij work');
 
   const sorted = sortAgentDetails([
-    { agent: 'a#1', since: '2026-12-10T10:00:00Z', lastActiveAt: null, lastTab: null },
-    { agent: 'a#2', since: '2026-12-12T10:00:00Z', lastActiveAt: null, lastTab: null },
-    { agent: 'a#3', since: '2026-12-11T10:00:00Z', lastActiveAt: '2026-12-12T22:00:00Z', lastTab: 't_other' },
-    { agent: 'a#4', since: '2026-12-10T09:00:00Z', lastActiveAt: '2026-12-12T21:00:00Z', lastTab: 't_here' },
+    { agent: 'a#1', since: '2026-12-10T10:00:00Z', lastActiveAt: null, lastUserInputAt: '2026-12-10T10:05:00Z', lastTab: null },
+    { agent: 'a#2', since: '2026-12-12T10:00:00Z', lastActiveAt: null, lastUserInputAt: '2026-12-12T23:00:00Z', lastTab: null },
+    { agent: 'a#3', since: '2026-12-11T10:00:00Z', lastActiveAt: '2026-12-12T22:00:00Z', lastUserInputAt: null, lastTab: 't_other' },
+    { agent: 'a#4', since: '2026-12-10T09:00:00Z', lastActiveAt: '2026-12-12T21:00:00Z', lastUserInputAt: null, lastTab: 't_here' },
   ], { tabId: 't_here' });
-  assert.deepEqual(sorted.map((x) => x.agent), ['a#4', 'a#3', 'a#2', 'a#1']);
+  assert.deepEqual(sorted.map((x) => x.agent), ['a#4', 'a#2', 'a#3', 'a#1']);
+});
+
+test('session title parsers: Antigravity, Claude Code, Codex, and pi', () => {
+  assert.equal(cleanSummary('  # "Fix the header"  '), 'Fix the header');
+  assert.deepEqual(extractSessionFromFds(['/dev/pts/1', '/home/u/.gemini/antigravity-cli/presence/b1afbbd5-502e-4cb0-8488-bf87d559643a.lock']), { kind: 'antigravity', id: 'b1afbbd5-502e-4cb0-8488-bf87d559643a' });
+  assert.deepEqual(extractSessionFromFds(['/home/u/.claude/projects/-home-u-app/9d7e4793-cee9-4e13-a001-ad5d05386763.jsonl']), { kind: 'claude', id: '9d7e4793-cee9-4e13-a001-ad5d05386763', file: '/home/u/.claude/projects/-home-u-app/9d7e4793-cee9-4e13-a001-ad5d05386763.jsonl' });
+  assert.deepEqual(extractSessionFromFds(['/home/u/.codex/sessions/2026/12/05/rollout-abc.jsonl']).kind, 'codex');
+  assert.deepEqual(extractSessionFromFds(['/home/u/.pi/agent/sessions/--app--/2026_abc.jsonl']).kind, 'pi');
+
+  const claudeLog = [
+    JSON.stringify({ type: 'user', timestamp: '2026-12-12T20:00:00Z', message: { content: 'Fix login redirect bug' } }),
+    JSON.stringify({ type: 'custom-title', customTitle: 'Login Redirect Fix' }),
+  ].join('\n');
+  assert.deepEqual(parseClaudeSessionTitle(claudeLog), { title: 'Login Redirect Fix', lastUserInputAt: '2026-12-12T20:00:00Z' });
+
+  const codexLog = [
+    JSON.stringify({ type: 'response_item', timestamp: '2026-12-12T19:00:00Z', payload: { role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions' }] } }),
+    JSON.stringify({ type: 'event_msg', timestamp: '2026-12-12T19:01:00Z', payload: { type: 'user_message', message: 'Refactor checkout totals' } }),
+  ].join('\n');
+  assert.deepEqual(parseCodexSessionTitle(codexLog), { title: 'Refactor checkout totals', lastUserInputAt: '2026-12-12T19:01:00Z' });
+
+  const piLog = [
+    JSON.stringify({ type: 'message', timestamp: '2026-12-12T18:00:00Z', message: { role: 'user', content: [{ type: 'text', text: 'Polish dark mode contrast' }] } }),
+  ].join('\n');
+  assert.deepEqual(parsePiSessionTitle(piLog), { title: 'Polish dark mode contrast', lastUserInputAt: '2026-12-12T18:00:00Z' });
+
+  const agyHist = [
+    JSON.stringify({ display: 'Build rolling design deck', timestamp: 1797110000000, conversationId: 'b1afbbd5-502e-4cb0-8488-bf87d559643a' }),
+    JSON.stringify({ display: 'add transducers too', timestamp: 1797116745333, conversationId: 'b1afbbd5-502e-4cb0-8488-bf87d559643a' }),
+  ].join('\n');
+  assert.deepEqual(parseAntigravityHistory(agyHist, 'b1afbbd5-502e-4cb0-8488-bf87d559643a'), {
+    title: 'Build rolling design deck',
+    preview: 'add transducers too',
+    lastUserInputAt: new Date(1797116745333).toISOString(),
+  });
 });

@@ -32,7 +32,7 @@ buildNpmPackage {
 
   nodejs = nodejs_22;
   # Update when package-lock.json changes: set lib.fakeHash, nix build, copy "got".
-  npmDepsHash = "sha256-Kd4UUvFOiOgPOIUmlPt1Z3gm9i9Fa5fM2g2ox3524hU=";
+  npmDepsHash = "sha256-zKOro83MkaV17hkWuRqDevx1wsyip92a5w4KhyQGn9g=";
   dontNpmBuild = true;
 
   nativeBuildInputs = [ makeWrapper ];

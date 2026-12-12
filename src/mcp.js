@@ -4,6 +4,7 @@
 // core/tools.js, and turns daemon pushes into MCP notifications (also
 // declared there) so new comments reach the agent without polling.
 import { agentLabel, cleanLabel, formatSessionTerminal } from './core/agents.js';
+import { resolveAgentSummary } from './sys/sessions.js';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -162,15 +163,24 @@ export async function runShim({ agent: agentOpt, root: rootOpt, onPin, transport
     if (connecting) return connecting;
     connecting = (async () => {
       const d = await connectDaemon();
-      const sessionId = process.env.CODEX_THREAD_ID || process.env.OPENCODE_SESSION_ID || null;
-      const hello = await d.call('hello', { root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, browser: cfg.browser, agent: agentName(), client: lowLevel.getClientVersion() || null, sessionId, ...sessionInfo });
+      const sessionId = process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.CLAUDE_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.OPENCODE_SESSION_ID || null;
+      const clientInfo = lowLevel.getClientVersion() || null;
+      const summary = resolveAgentSummary({ client: clientInfo, pid: sessionInfo.pid, sessionId, root }) || {};
+      const hello = await d.call('hello', {
+        root, name: cfg.name, origins: cfg.origins, strictOrigins: cfg.strictOrigins, browser: cfg.browser,
+        agent: agentName(), client: clientInfo, sessionId: summary.conversationId || sessionId,
+        ...sessionInfo,
+        title: summary.title || null,
+        preview: summary.preview || null,
+        lastUserInputAt: summary.lastUserInputAt || null,
+      });
       d.on('push', (e, data) => onPush(e, data).catch(() => {}));
       // Daemon restarted or crashed: reconnect (restarting it if needed) while the client is here.
       d.on('close', () => { daemon = null; if (!stopping) setTimeout(() => { if (!stopping) ensure().catch(() => {}); }, 1000); });
       daemon = d;
       // Anything that arrived while we were disconnected gets announced now.
       if (hello) {
-        const r = await d.call('pins.list', { status: 'pending' }).catch(() => ({ pins: [] }));
+        const r = await d.call('pins.list', { status: 'pending', silent: true }).catch(() => ({ pins: [] }));
         for (const p of r.pins) if (!announced.has(p.id) && wasConnected) await onPush('pin.created', { pin: p });
         for (const p of r.pins) announced.add(p.id);
       }
