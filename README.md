@@ -2,6 +2,8 @@
 
 **Work side-by-side with your coding agents directly on your live web app.**
 
+> **AI agent?** Start here → **[FOR_AGENTS.md](FOR_AGENTS.md)** (how to install, configure, and use broizer).
+
 Leave Figma-style comments anywhere on your page — your agent gets them pushed live with the exact element, styles, console errors, and failed requests, replies in the thread, fixes the code, and can drive your browser right in front of you.
 
 https://github.com/user-attachments/assets/d66fd6d1-544d-454c-8fe7-2f070003bef4
@@ -90,6 +92,7 @@ Open your local web app — the `broizer` pill appears automatically:
 
 ## Learn more
 
+- **[Guide for AI Agents](FOR_AGENTS.md)** — point your coding agent here to install, configure, and use broizer
 - **[Full Reference](docs/reference.md)** — architecture, all MCP tools & browser actions, remote VMs (`broizer share` / `broizer view`), security model, limitations, and development
 - **[Benchmarks](docs/benchmarks.md)** — broizer vs Playwright MCP vs Chrome DevTools MCP
 - **[Agent Compatibility](docs/agent-compat.md)** — Claude Code, Codex, opencode, pi, Antigravity, Cursor
